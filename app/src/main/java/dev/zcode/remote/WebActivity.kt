@@ -3,14 +3,11 @@ package dev.zcode.remote
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
-import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
@@ -22,7 +19,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
@@ -56,43 +52,6 @@ class WebActivity : Activity() {
 
         web = createIsolatedWebView(instance!!.id)
 
-        binding.btnBack.setOnClickListener { finish() }
-        binding.btnMore.setOnClickListener { anchor ->
-            val popup = PopupMenu(this, anchor)
-            popup.menuInflater.inflate(R.menu.menu_web, popup.menu)
-            popup.setOnMenuItemClickListener { menuItem ->
-                when (menuItem.itemId) {
-                    R.id.action_add -> {
-                        // 从页面内添加新实例：扫完/存完用 CLEAR_TOP 复用本页切换到新实例，返回栈保持 列表→页面
-                        startActivity(
-                            Intent(this, ScanActivity::class.java)
-                                .putExtra(ScanActivity.EXTRA_CLEAR_TOP, true)
-                        )
-                        true
-                    }
-                    R.id.action_refresh -> { hideError(); web.reload(); true }
-                    R.id.action_browser -> { openExternally(instance?.url ?: ""); true }
-                    R.id.action_copy -> { copyUrl(); true }
-                    R.id.action_edit -> {
-                        instance?.let {
-                            startActivity(
-                                InstanceEditActivity.createIntent(this, instanceId = it.id, url = null, name = null)
-                            )
-                        }
-                        true
-                    }
-                    R.id.action_delete -> {
-                        instance?.let {
-                            InstanceStore.remove(this, it.id)
-                            finish()
-                        }
-                        true
-                    }
-                    else -> false
-                }
-            }
-            popup.show()
-        }
         binding.btnRetry.setOnClickListener {
             hideError()
             instance?.let { web.loadUrl(it.url) }
@@ -155,8 +114,6 @@ class WebActivity : Activity() {
 
     private fun applyInstanceState() {
         val instance = this.instance ?: return
-        binding.tvTitle.text = instance.name
-        binding.tvHost.text = runCatching { Uri.parse(instance.url).host }.getOrNull().orEmpty()
         if (instance.keepScreenOn) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
@@ -304,15 +261,6 @@ class WebActivity : Activity() {
         }
     }
 
-    private fun copyUrl() {
-        val url = instance?.url ?: return
-        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("url", url))
-        if (Build.VERSION.SDK_INT < 33) {
-            Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
-        }
-    }
-
     override fun onPause() {
         resumed = false
         instance?.let {
@@ -334,11 +282,7 @@ class WebActivity : Activity() {
     companion object {
         private const val EXTRA_ID = "id"
 
-        fun intent(context: Context, instanceId: String, clearTop: Boolean = false): Intent =
-            Intent(context, WebActivity::class.java).putExtra(EXTRA_ID, instanceId).apply {
-                if (clearTop) {
-                    addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                }
-            }
+        fun intent(context: Context, instanceId: String): Intent =
+            Intent(context, WebActivity::class.java).putExtra(EXTRA_ID, instanceId)
     }
 }

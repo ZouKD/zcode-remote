@@ -183,7 +183,7 @@ keytool -genkeypair -keystore keystore/release.keystore -alias zcode-remote \
 app/src/main/java/dev/zcode/remote/
   MainActivity.kt          实例列表 + 深链接/分享接入
   InstanceEditActivity.kt  添加/编辑实例
-  WebActivity.kt           WebView 壳（错误页/菜单/常亮）
+  WebActivity.kt           WebView 壳（错误页/常亮）
   Instances.kt             实例模型与本地存储、URL 清洗
 wayfinder/                 决策地图（技术选型与验证记录）
 ```

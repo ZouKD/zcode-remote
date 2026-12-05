@@ -119,7 +119,7 @@ class InstanceEditActivity : Activity() {
         TaskListenService.ensure(this)
 
         if (existing == null) {
-            val web = WebActivity.intent(this, id, intent.getBooleanExtra(EXTRA_CLEAR_TOP, false))
+            val web = WebActivity.intent(this, id)
             startActivity(web)
         }
         finish()
@@ -130,7 +130,6 @@ class InstanceEditActivity : Activity() {
         private const val EXTRA_URL = "url"
         private const val EXTRA_NAME = "name"
         private const val RC_REBIND = 42
-        const val EXTRA_CLEAR_TOP = "clearTop"
 
         fun createIntent(context: Context, instanceId: String?, url: String?, name: String?): Intent =
             Intent(context, InstanceEditActivity::class.java).apply {

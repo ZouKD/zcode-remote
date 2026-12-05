@@ -48,9 +48,6 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
     private val decodePool: ExecutorService = Executors.newSingleThreadExecutor()
     private var settled = false
     private var torchOn = false
-    /** 从 WebActivity 菜单进入时为 true：扫完用 CLEAR_TOP 复用调用方页面切换实例。 */
-    private val clearTop: Boolean
-        get() = intent?.getBooleanExtra(EXTRA_CLEAR_TOP, false) ?: false
 
     /** 编辑页「扫码重新绑定」传入的目标实例 id：扫到链接后回传给编辑页，不新建实例。 */
     private val rebindId: String?
@@ -76,7 +73,6 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
                 return@setOnClickListener
             }
             val edit = InstanceEditActivity.createIntent(this, instanceId = null, url = null, name = null)
-            if (clearTop) edit.putExtra(InstanceEditActivity.EXTRA_CLEAR_TOP, true)
             startActivity(edit)
             finish()
         }
@@ -349,7 +345,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
             if (existing == null) R.string.scan_added else R.string.scan_exists,
             Toast.LENGTH_SHORT
         ).show()
-        startActivity(WebActivity.intent(this, instance.id, clearTop))
+        startActivity(WebActivity.intent(this, instance.id))
         finish()
     }
 
@@ -375,7 +371,7 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
         if (conflict != null) {
             // 扫到的是另一台电脑已绑定的链接：沿用添加流程的语义，直接打开那个实例
             Toast.makeText(this, R.string.scan_exists, Toast.LENGTH_SHORT).show()
-            startActivity(WebActivity.intent(this, conflict.id, clearTop))
+            startActivity(WebActivity.intent(this, conflict.id))
             finish()
             return
         }
@@ -405,7 +401,6 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
 
     companion object {
         private const val RC_CAMERA = 41
-        const val EXTRA_CLEAR_TOP = "clearTop"
         const val EXTRA_REBIND_ID = "rebindId"
         const val EXTRA_OUT_URL = "url"
         const val EXTRA_MODE_ACCOUNT = "modeAccount"
