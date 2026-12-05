@@ -11,3 +11,5 @@ captures/
 screens/
 keystore/
 .video_agent/
+.archify/
+.zcode/
