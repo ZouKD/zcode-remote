@@ -30,6 +30,7 @@
 - [T13 账号额度](tickets/T13-quota.md) — 手机直连智谱接口查多账号额度（coding-plan key 双域名回退 + JWT 兜底）；桌面 quota-qr.py 导出二维码扫码导入；原生额度页双端落地，模拟器实测通过
 - [T14 macOS 版](tickets/T14-mac-version.md) — 公司 Mac 遥控家里 ZCode：纯 swiftc 零 Xcode 构建 + ad-hoc 本地分发；无相机扫码改粘贴 + 二维码截图解码（CoreImage）；UserNotifications 任务提醒 + Dock 角标；恒桌面形态
 - [T15 mac 实例页移除顶部导航栏](tickets/T15-mac-chrome.md) — 实例页隐藏原生标题栏与工具条、网页铺满整窗、红绿灯悬浮（网页左侧留 72pt）；页面动作迁到系统菜单栏「实例」，回列表用 ⌘[
+- [T16 安卓切回应用不重载网页](tickets/T16-android-no-reload-on-return.md) — MainActivity 由 singleTask 改 singleTop（singleTask 会清掉栈顶的 WebActivity 导致网页重载）；点图标新建的多余列表页实例自行退出，深链接意图转交已有实例
 
 ## Not yet specified
 

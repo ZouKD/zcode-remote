@@ -7,6 +7,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -19,6 +21,7 @@ import android.widget.PopupMenu
 import android.widget.Toast
 import dev.zcode.remote.databinding.ActivityMainBinding
 import dev.zcode.remote.databinding.ItemInstanceBinding
+import java.lang.ref.WeakReference
 
 class MainActivity : Activity() {
 
@@ -26,9 +29,26 @@ class MainActivity : Activity() {
     private val instances = mutableListOf<Instance>()
     private lateinit var adapter: InstanceAdapter
     private var downloading = false
+    /** 本实例是同任务内的重复唤起（启动器再次点图标），无界面，只把意图转交已有实例 */
+    private var redundant = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        val twin = LiveActivities.twinOf(this)
+        if (twin != null) {
+            // 启动器再次点图标：系统在同一任务里新建了第二个列表页实例。
+            // 本实例多余，退出即可——下方正在显示的网页实例没有被销毁，页面原样保留。
+            redundant = true
+            window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            if (intent.action != null && intent.action != Intent.ACTION_MAIN) {
+                twin.handleIncoming(intent)
+            }
+            finish()
+            return
+        }
+        LiveActivities.register(this)
+
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -83,6 +103,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (redundant) return
         reload()
         refreshUpdateBar()
         AppUpdater.onChecked = { refreshUpdateBar() }
@@ -91,10 +112,17 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
-        // 退后台/跳转页面时记录停留位置：onNewIntent 热恢复的依据
-        LastPage.markList(this)
-        AppUpdater.onChecked = null
+        if (!redundant) {
+            // 退后台/跳转页面时记录停留位置：onNewIntent 热恢复的依据
+            LastPage.markList(this)
+            AppUpdater.onChecked = null
+        }
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        LiveActivities.unregister(this)
+        super.onDestroy()
     }
 
     @Deprecated("Deprecated in Java")
@@ -266,4 +294,29 @@ class MainActivity : Activity() {
 private object SharedText {
     fun extractUrl(text: String): String? =
         Regex("https://\\S+").find(text)?.value
+}
+
+/**
+ * 存活的列表页实例登记：启动器再次点图标时，系统会在同一任务里新建第二个列表页实例，
+ * 靠它认出这个多余实例并把意图转交已有实例，保住下方正在显示的网页实例不被销毁。
+ */
+private object LiveActivities {
+    private val live = mutableListOf<WeakReference<MainActivity>>()
+
+    fun register(activity: MainActivity) {
+        live.removeAll { it.get() == null }
+        live.add(WeakReference(activity))
+    }
+
+    fun unregister(activity: MainActivity) {
+        live.removeAll { it.get() == null || it.get() === activity }
+    }
+
+    /** 同一任务内的另一个列表页实例。 */
+    fun twinOf(activity: MainActivity): MainActivity? {
+        live.removeAll { it.get() == null }
+        return live.firstNotNullOfOrNull { ref ->
+            ref.get()?.takeIf { other -> other !== activity && other.taskId == activity.taskId }
+        }
+    }
 }
