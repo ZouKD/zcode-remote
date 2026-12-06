@@ -31,6 +31,8 @@
 - [T14 macOS 版](tickets/T14-mac-version.md) — 公司 Mac 遥控家里 ZCode：纯 swiftc 零 Xcode 构建 + ad-hoc 本地分发；无相机扫码改粘贴 + 二维码截图解码（CoreImage）；UserNotifications 任务提醒 + Dock 角标；恒桌面形态
 - [T15 mac 实例页移除顶部导航栏](tickets/T15-mac-chrome.md) — 实例页隐藏原生标题栏与工具条、网页铺满整窗、红绿灯悬浮（网页左侧留 72pt）；页面动作迁到系统菜单栏「实例」，回列表用 ⌘[
 - [T16 安卓切回应用不重载网页](tickets/T16-android-no-reload-on-return.md) — MainActivity 由 singleTask 改 singleTop（singleTask 会清掉栈顶的 WebActivity 导致网页重载）；点图标新建的多余列表页实例自行退出，深链接意图转交已有实例
+- [T17 mac 系统菜单栏按功能重排](tickets/T17-mac-menu-bar.md) — 移除系统默认菜单，只留中文「实例」「页面」「编辑」「窗口」；应用菜单补回关于/隐藏/退出；⌘W/⌘M/⌃⌘F 由「窗口」菜单承载
+- [T18 安卓更新入口改手动检查 + 环形下载进度](tickets/T18-android-update-manual-ring.md) — 去掉冷启动自动检查，首页加「检查更新」按钮（三态反馈）；下载按钮内加环形进度并保留百分比
 
 ## Not yet specified
 

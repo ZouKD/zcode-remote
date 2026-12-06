@@ -5,6 +5,16 @@
         <title>ZCode Remote 更新记录</title>
         <language>zh</language>
         <item>
+            <title>版本 1.13.0</title>
+            <pubDate>Sun, 06 Dec 2026 16:30:25 +0800</pubDate>
+            <sparkle:version>13</sparkle:version>
+            <sparkle:shortVersionString>1.13.0</sparkle:shortVersionString>
+            <description><![CDATA[<p>菜单栏按功能重排：移除系统默认的文件/显示/窗口/帮助菜单，只留中文「实例」「页面」「编辑」「窗口」，应用菜单（关于/隐藏/退出）也改为中文。</p><p>实例动作拆到「实例」（添加新实例 ⇧⌘N、删除实例、返回实例列表 ⌘[）与「页面」（刷新 ⌘R、复制链接 ⇧⌘C、在 Safari 中打开 ⇧⌘O）两个菜单。</p><p>「编辑」菜单保留撤销/重做/剪切/拷贝/粘贴/全选；「窗口」菜单保留关闭窗口 ⌘W、最小化 ⌘M、进入全屏幕 ⌃⌘F。</p>]]></description>
+            <enclosure url="https://github.com/ZouKD/zcode-remote/releases/download/v1.13.0/ZCodeRemote-v1.13.0-mac.dmg"
+                length="2942548" type="application/octet-stream" sparkle:edSignature="KXYLZgkpASNcxH8VFSzzka5dmy1Ds+i8Fngd0KpbZxmw4Jmc6mkMm64btCB7Q0p2qcfActjJ4z0JpvzYpwVEBg==" />
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+        </item>
+        <item>
             <title>版本 1.12.0</title>
             <pubDate>Sun, 06 Dec 2026 15:12:03 +0800</pubDate>
             <sparkle:version>12</sparkle:version>
