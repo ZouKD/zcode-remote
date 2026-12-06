@@ -58,27 +58,30 @@ object AppUpdater {
     var latest: ApkRelease? = null
         private set
 
-    /** 检查结束后在主线程回调 */
-    @Volatile
-    var onChecked: (() -> Unit)? = null
+    /** 手动检查更新的结果 */
+    sealed interface UpdateCheck {
+        data class Found(val release: ApkRelease) : UpdateCheck
+        data object UpToDate : UpdateCheck
+        data object Failed : UpdateCheck
+    }
 
-    @Volatile
-    private var checked = false
-
-    /** 冷启动后台检查一次，进程存活期内不重复 */
-    fun check(context: Context) {
-        if (checked) return
-        checked = true
+    /** 手动检查更新，结束后在主线程回调 */
+    fun check(context: Context, onResult: (UpdateCheck) -> Unit) {
         val appContext = context.applicationContext
         Thread {
-            // 检查失败一律静默：GitHub 不可达时正常使用不受影响
             val remote = runCatching { fetchLatest() }.getOrNull()
             val remoteVersion = remote?.let { AppVersion.parse(it.version) }
             val localVersion = runCatching { localVersion(appContext) }.getOrNull()
-            latest = remote?.takeIf {
-                remoteVersion != null && localVersion != null && AppVersion.isNewer(remoteVersion, localVersion)
+            val result = if (remote == null || localVersion == null) {
+                UpdateCheck.Failed
+            } else if (remoteVersion != null && AppVersion.isNewer(remoteVersion, localVersion)) {
+                latest = remote
+                UpdateCheck.Found(remote)
+            } else {
+                latest = null
+                UpdateCheck.UpToDate
             }
-            Handler(Looper.getMainLooper()).post { onChecked?.invoke() }
+            Handler(Looper.getMainLooper()).post { onResult(result) }
         }.start()
     }
 

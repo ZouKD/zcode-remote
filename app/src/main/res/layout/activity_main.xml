@@ -22,6 +22,15 @@
             android:textStyle="bold" />
 
         <ImageButton
+            android:id="@+id/btn_check_update"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="4dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/update_check"
+            android:src="@drawable/ic_refresh" />
+
+        <ImageButton
             android:id="@+id/btn_quota"
             android:layout_width="40dp"
             android:layout_height="40dp"
@@ -48,7 +57,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="16dp"
-        android:paddingVertical="10dp"
+        android:paddingVertical="6dp"
         android:visibility="gone">
 
         <TextView
@@ -59,16 +68,31 @@
             android:textColor="@color/on_surface_c"
             android:textSize="14sp" />
 
-        <Button
-            android:id="@+id/update_btn"
+        <FrameLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:background="@drawable/bg_btn_primary"
-            android:minWidth="0dp"
-            android:paddingHorizontal="20dp"
-            android:text="@string/update_action"
-            android:textColor="@android:color/white" />
+            android:layout_marginStart="12dp">
+
+            <Button
+                android:id="@+id/update_btn"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_btn_primary"
+                android:minHeight="42dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="20dp"
+                android:text="@string/update_action"
+                android:textColor="@android:color/white" />
+
+            <dev.zcode.remote.RingProgressView
+                android:id="@+id/update_ring"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_gravity="start|center_vertical"
+                android:layout_marginStart="14dp"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
+        </FrameLayout>
     </LinearLayout>
 
     <FrameLayout

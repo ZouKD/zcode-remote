@@ -29,6 +29,8 @@ class MainActivity : Activity() {
     private val instances = mutableListOf<Instance>()
     private lateinit var adapter: InstanceAdapter
     private var downloading = false
+    /** 手动检查更新进行中 */
+    private var checkingUpdate = false
     /** 本实例是同任务内的重复唤起（启动器再次点图标），无界面，只把意图转交已有实例 */
     private var redundant = false
 
@@ -58,6 +60,7 @@ class MainActivity : Activity() {
         binding.btnAdd.setOnClickListener { startActivity(Intent(this, ScanActivity::class.java)) }
         binding.btnAddEmpty.setOnClickListener { startActivity(Intent(this, ScanActivity::class.java)) }
         binding.btnQuota.setOnClickListener { startActivity(QuotaActivity.intent(this)) }
+        binding.btnCheckUpdate.setOnClickListener { checkUpdates() }
         binding.updateBtn.setOnClickListener { startUpdate() }
 
         reload()
@@ -69,7 +72,6 @@ class MainActivity : Activity() {
             if (!fromOutside) restoreLastPage()
         }
         ensureNotificationPermission()
-        AppUpdater.check(applicationContext)
     }
 
     /** 任务结束提醒要发通知（桌面图标红点的来源），API 33+ 需运行时授权，问一次即可。 */
@@ -106,7 +108,6 @@ class MainActivity : Activity() {
         if (redundant) return
         reload()
         refreshUpdateBar()
-        AppUpdater.onChecked = { refreshUpdateBar() }
         // 实例/topic 可能在别处被改（编辑页、删除、通知点击），回来时对齐监听
         TaskListenService.ensure(this)
     }
@@ -115,7 +116,6 @@ class MainActivity : Activity() {
         if (!redundant) {
             // 退后台/跳转页面时记录停留位置：onNewIntent 热恢复的依据
             LastPage.markList(this)
-            AppUpdater.onChecked = null
         }
         super.onPause()
     }
@@ -131,13 +131,48 @@ class MainActivity : Activity() {
         if (requestCode == RC_INSTALL_SOURCE && packageManager.canRequestPackageInstalls()) startUpdate()
     }
 
+    /** 手动检查更新：有更新显示更新栏，已最新或失败给出提示 */
+    private fun checkUpdates() {
+        if (checkingUpdate) return
+        checkingUpdate = true
+        binding.btnCheckUpdate.isEnabled = false
+        binding.btnCheckUpdate.alpha = 0.4f
+        AppUpdater.check(this) { result ->
+            if (isFinishing || isDestroyed) return@check
+            checkingUpdate = false
+            binding.btnCheckUpdate.isEnabled = true
+            binding.btnCheckUpdate.alpha = 1f
+            refreshUpdateBar()
+            when (result) {
+                is AppUpdater.UpdateCheck.Found -> Unit
+                AppUpdater.UpdateCheck.UpToDate ->
+                    Toast.makeText(this, R.string.update_latest, Toast.LENGTH_SHORT).show()
+                AppUpdater.UpdateCheck.Failed ->
+                    Toast.makeText(this, R.string.update_check_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private fun refreshUpdateBar() {
         val release = AppUpdater.latest
         binding.updateBar.visibility = if (release == null) View.GONE else View.VISIBLE
         if (release == null) return
         binding.updateText.text = getString(R.string.update_available, release.version)
         binding.updateBtn.isEnabled = !downloading
-        binding.updateBtn.setText(R.string.update_action)
+        // 下载中把按钮文字右移，给左侧环形进度让位
+        val density = resources.displayMetrics.density
+        val padStart = ((if (downloading) 40 else 20) * density).toInt()
+        binding.updateBtn.setPaddingRelative(
+            padStart, binding.updateBtn.paddingTop, (20 * density).toInt(), binding.updateBtn.paddingBottom
+        )
+        if (downloading) {
+            binding.updateRing.visibility = View.VISIBLE
+            binding.updateBtn.text = getString(R.string.update_downloading, binding.updateRing.progress)
+        } else {
+            binding.updateRing.visibility = View.GONE
+            binding.updateRing.progress = 0
+            binding.updateBtn.setText(R.string.update_action)
+        }
     }
 
     /** 有新版本时下载并安装；首次需先到系统设置允许本应用安装未知来源应用 */
@@ -152,10 +187,11 @@ class MainActivity : Activity() {
             return
         }
         downloading = true
-        binding.updateBtn.isEnabled = false
+        refreshUpdateBar()
         AppUpdater.install(
             this, release,
             onProgress = { percent ->
+                binding.updateRing.progress = percent
                 binding.updateBtn.text = getString(R.string.update_downloading, percent)
             },
             onDone = {
