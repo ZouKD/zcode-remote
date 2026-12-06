@@ -4,5 +4,15 @@
     <channel>
         <title>ZCode Remote 更新记录</title>
         <language>zh</language>
+        <item>
+            <title>版本 1.12.0</title>
+            <pubDate>Sun, 06 Dec 2026 15:12:03 +0800</pubDate>
+            <sparkle:version>12</sparkle:version>
+            <sparkle:shortVersionString>1.12.0</sparkle:shortVersionString>
+            <description><![CDATA[<p>实例页顶部精简：不再显示实例名与工具条，只保留红绿灯那一栏，网页内容从它下方开始，那条栏的底色与网页连成一片。</p><p>原来挂在工具条上的动作改到系统菜单栏「实例」：添加新实例 ⌘⇧N、刷新 ⌘R、复制链接 ⌘⇧C、在 Safari 中打开 ⌘⇧O、删除实例、返回实例列表 ⌘[。</p>]]></description>
+            <enclosure url="https://github.com/ZouKD/zcode-remote/releases/download/v1.12.0/ZCodeRemote-v1.12.0-mac.dmg"
+                length="2920791" type="application/octet-stream" sparkle:edSignature="HenwqizaHjGEstLE5DCfUOBkspym+ka+pnYFNC/6TzErw/FzV1iqhW7j0BjVp2cFsZbVvc9pif8HHus5Z/xcCA==" />
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+        </item>
     </channel>
 </rss>
