@@ -100,7 +100,7 @@ enum TaskDone {
 是 Web 模块内部实现，非跨模块 API——但注意第 ③ 节：脚本里的下拉刷新探测段在 mac 上无消费者，
 脚本本体保持与 iOS 逐字节一致（Android 端有同步副本，改一处要改三处）。
 
-mac 实例页没有原生顶栏（隐藏标题栏与工具条，网页铺满整窗），页面动作改由系统菜单栏
+mac 实例页没有原生顶栏（标题文字与工具条都隐藏，网页从标题栏下方开始），页面动作改由系统菜单栏
 的「实例」「页面」菜单触发，故 Web 模块还需提供下面两个符号给 UI 模块的命令菜单消费：
 
 ```swift
@@ -122,19 +122,12 @@ enum InstanceActionsStore {
     static var current: InstanceActions?
 }
 
-/// 窗口形态：实例页标题栏文字隐藏、底色跟网页；列表页恢复常规标题栏。UI 模块按导航栈切换。
+/// 窗口形态：实例页标题栏只隐藏文字、底色与分隔线交给系统；列表页恢复常规标题栏。
+/// UI 模块按导航栈切换。
 enum WindowChrome {
     static func register(_ window: NSWindow?)   // 实例页拿到窗口后登记
-    static func hide()                          // 实例页：隐藏标题文字、底色跟网页
+    static func hide()                          // 实例页：隐藏标题文字
     static func show()                          // 列表页：还原常规标题栏
-    static func setTitlebarColor(_ color: NSColor)  // 标题栏底色跟随网页顶栏
-}
-
-/// 网页顶栏底色探针：只读取网页的计算样式并上报色值，用来染标题栏。
-/// 不改动页面任何样式与布局——远程页不属于本仓库，不应被改。
-enum PageBackgroundProbe {
-    static let handlerName: String              // 桥名
-    static let source: String                   // 注入脚本
 }
 ```
 
@@ -238,7 +231,7 @@ WKWebView 在 macOS 上原生可用，`window.webkit.messageHandlers` 桥两侧�
 | `UIDevice.current.userInterfaceIdiom == .pad`（desktopMode 默认值） | **恒 true 语义** | 见第 ⑤ 节：新建实例 `desktopMode` 写 true，Web 模块不读该字段 |
 | `confirmationDialog` | 可用 | macOS 12+ 直接用；呈现样式与 iOS 略异，行为一致 |
 | `toolbar` + `ToolbarItem(placement:)` | 可用，**placement 有差异** | `.navigation`/`.principal` 在 macOS 不可用（编译可过但布局无效）：列表页左上「额度」用 `.automatic` 或 `.navigation(.mac)` 之外的既有 placement，详情页标题区并入窗口标题 `.navigationTitle(instance.name)`；`.primaryAction`/`.confirmationAction`/`.cancellationAction` 两侧通用 |
-| iOS 实例页顶栏（标题 + ⋯ 菜单，ios/ZCodeRemote/WebScreen.swift:95-132） | **mac 实例页不显示标题文字与工具条，但保留标题栏本身**：`titleVisibility = .hidden` + `titlebarAppearsTransparent` + `titlebarSeparatorStyle = .none`，标题栏底色取网页顶栏颜色（`PageBackgroundProbe` 只读色值上报，不改动页面任何样式与布局）。网页内容从标题栏下方开始 | 红绿灯那一栏始终独占，网页内容不进入，两者永不重叠（红绿灯占 pt 9..68 × 9..22，网页自己的「←」初始渲染时在 pt 10..20 × 20..32，让网页铺到顶上必然相撞）。原生返回箭头会压在红绿灯上（箭头 x=4..40），用 `.navigationBarBackButtonHidden(true)` 藏掉，回实例列表走 ⌘[ 或菜单栏。页面动作改到系统菜单栏的「实例」「页面」菜单。**窗口形态由导航栈驱动**（UI 模块在 `router.path` 变化时调 `WindowChrome.hide/show`），不按页面 onDisappear 还原——换实例是原地替换栈顶，按页面生命周期还原会把新页刚隐藏的标题栏又放回来。不要用 `.ignoresSafeArea(edges: .top)`：那会把网页顶到标题栏下面去，与红绿灯重叠 |
+| iOS 实例页顶栏（标题 + ⋯ 菜单，ios/ZCodeRemote/WebScreen.swift:95-132） | **mac 实例页不显示标题文字与工具条，但保留标题栏本身**：`titleVisibility = .hidden`，标题栏底色与分隔线都交给系统（`titlebarAppearsTransparent = false` + `titlebarSeparatorStyle = .automatic`）。网页内容从标题栏下方开始 | 红绿灯那一栏始终独占，网页内容不进入，两者永不重叠（红绿灯占 pt 9..68 × 9..22，网页自己的「←」初始渲染时在 pt 10..20 × 20..32，让网页铺到顶上必然相撞）。原生返回箭头会压在红绿灯上（箭头 x=4..40），用 `.navigationBarBackButtonHidden(true)` 藏掉，回实例列表走 ⌘[ 或菜单栏。页面动作改到系统菜单栏的「实例」「页面」菜单。**窗口形态由导航栈驱动**（UI 模块在 `router.path` 变化时调 `WindowChrome.hide/show`），不按页面 onDisappear 还原——换实例是原地替换栈顶，按页面生命周期还原会把新页刚隐藏的标题栏又放回来。不要用 `.ignoresSafeArea(edges: .top)`：那会把网页顶到标题栏下面去，与红绿灯重叠 |
 | `navigationBarTitleDisplayMode(.inline)` | **删除** | macOS 无对应概念，标题由窗口标题栏承载 |
 | VisionKit `DataScannerViewController`（扫码） | **不可用（iOS-only）** | 扫码统一走 UI 模块的 `ScannerBox` + `requestCameraAccess()`（签名见 §①；AVCaptureSession + NSViewRepresentable 自建，AVCapture 系 API 在 macOS 可编译已实测）；Quota 扫码导入复用同一封装，禁止重名定义。相机权限 key `NSCameraUsageDescription` **已由基础工程师写入 mac/Info.plist**（macOS 10.14+ 缺该 key 访问相机会被系统直接终止），模块无需再动 |
 | `.toolbarBackground(.visible, for: .navigationBar)`（ios WebScreen.swift:24） | **删除该修饰符** | `for: .navigationBar` 在 macOS 直接编译失败（swiftc -typecheck 实测 `'navigationBar' is unavailable in macOS`）；注意复核时常被建议的 `.window` **同样编不过**（实测 `ToolbarPlacement has no member 'window'`）。macOS 窗口工具条本就常显，确需显式控制用单参版 `.toolbarBackground(.visible)`（实测可编译） |
