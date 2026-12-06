@@ -110,6 +110,14 @@ struct RootView: View {
             }
         }
         .environmentObject(router)
+        // 窗口形态跟着导航栈走：停在实例页就没有标题栏（网页铺满整窗），回到列表页就还原
+        .onChange(of: router.path) { _, path in
+            if path.isEmpty {
+                WindowChrome.show()
+            } else {
+                WindowChrome.hide()
+            }
+        }
     }
 
     private var list: some View {

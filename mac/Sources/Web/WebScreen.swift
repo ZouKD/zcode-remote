@@ -19,7 +19,8 @@ struct WebScreen: View {
         Group {
             if let instance {
                 WebViewContainer(instance: instance, confirmingDelete: $confirmingDelete, showingAdd: $showingAdd)
-                    .navigationTitle(instance.name)
+                    // 原生返回箭头会压在红绿灯上（箭头 x=4..40，红绿灯 x=9..69），藏掉：回列表走菜单栏 ⌘[
+                    .navigationBarBackButtonHidden(true)
             } else {
                 // 实例已被删除
                 Color.clear.onAppear { dismiss() }
@@ -50,17 +51,20 @@ struct WebScreen: View {
     }
 }
 
-/// 承载 WebView 与工具条（刷新/添加新实例/删除等）。mac 无下拉刷新（UIRefreshControl 无对应物）。
+/// 承载 WebView（刷新/添加新实例/删除等动作改由系统菜单栏承载）。mac 无下拉刷新（UIRefreshControl 无对应物）。
 private struct WebViewContainer: View {
     let instance: Instance
     @Binding var confirmingDelete: Bool
     @Binding var showingAdd: Bool
     @ObservedObject private var store = InstanceStore.shared
+    @EnvironmentObject private var router: Router
+    @Environment(\.dismiss) private var dismiss
 
     @State private var progress: Double = 0
     @State private var loading = false
     @State private var errorText: String?
     @State private var reloadToken = 0
+    @State private var window: NSWindow?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -80,59 +84,59 @@ private struct WebViewContainer: View {
                             errorText = message
                             loading = false
                         })
+                    // 标题栏隐藏后红绿灯悬浮在内容之上，左侧留白给它们，不压住网页自己的按钮
+                    .padding(.leading, 72)
                 if let errorText {
                     errorView(errorText)
                 }
             }
         }
-        // iOS 的 .principal 标题区在 mac 无效（CONTRACT ③）：标题并入窗口标题，host 以副标题承载
-        .navigationSubtitle(host)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Button {
-                        showingAdd = true
-                    } label: { Label("添加新实例", systemImage: "plus") }
-
-                    Button {
-                        reloadToken += 1
-                        errorText = nil
-                    } label: { Label("刷新", systemImage: "arrow.clockwise") }
-
-                    Button {
-                        // NSPasteboard 是增量模型，不 clearContents 会追加历史（CONTRACT ③）
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(instance.url, forType: .string)
-                    } label: { Label("复制链接", systemImage: "doc.on.doc") }
-
-                    Button {
-                        if let url = URL(string: instance.url) {
-                            NSWorkspace.shared.open(url)
-                        }
-                    } label: { Label("在 Safari 打开", systemImage: "safari") }
-
-                    Divider()
-                    Button { confirmingDelete = true } label: { Label("删除", systemImage: "trash") }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-            }
-        }
+        // NavigationStack 会给目的地视图预留一条标题栏高度的上边距，
+        // 隐藏标题栏后这条空白仍在，网页因此没能顶到窗口上沿
+        .ignoresSafeArea(.container, edges: .top)
+        .background(WindowChromeView(window: $window))
         .onAppear {
             store.markOpened(instance.id)
             // 用户正在看这台电脑：标记可见并消化已有的红点与提醒（mac 无屏幕常亮开关，keepScreenOn 忽略）
             TaskDone.pageVisible = true
             TaskDone.visibleInstanceID = instance.id
             TaskDone.clear(for: instance.id)
+            // 页面动作改由系统菜单栏「实例」承载（mac 实例页没有原生顶栏）
+            InstanceActionsStore.current = actions
         }
         .onDisappear {
             TaskDone.pageVisible = false
             TaskDone.visibleInstanceID = nil
+            // 换实例时新页的 onAppear 可能先来：只清掉还属于自己的那一份
+            if InstanceActionsStore.current?.instanceID == instance.id {
+                InstanceActionsStore.current = nil
+            }
         }
     }
 
-    private var host: String {
-        URL(string: instance.url)?.host() ?? ""
+    /// 菜单栏「实例」菜单的动作
+    private var actions: InstanceActions {
+        InstanceActions(
+            instanceID: instance.id,
+            addInstance: { showingAdd = true },
+            refresh: { reloadToken += 1; errorText = nil },
+            copyLink: { copyLink() },
+            openInSafari: { openInSafari() },
+            remove: { confirmingDelete = true },
+            backToList: { dismiss() }
+        )
+    }
+
+    private func copyLink() {
+        // NSPasteboard 是增量模型，不 clearContents 会追加历史（CONTRACT ③）
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(instance.url, forType: .string)
+    }
+
+    private func openInSafari() {
+        if let url = URL(string: instance.url) {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     @ViewBuilder
@@ -285,5 +289,30 @@ private struct WebView: NSViewRepresentable {
             }
             return "加载失败：\(ns.localizedDescription)"
         }
+    }
+}
+
+// MARK: - 窗口形态
+
+/// 实例页把窗口改成「无标题栏」形态：网页铺满整窗，红绿灯悬浮在内容之上（照 ZCode 桌面端做法）
+private struct WindowChromeView: NSViewRepresentable {
+    @Binding var window: NSWindow?
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        // 视图入窗后才有 window，异步一拍再设置
+        DispatchQueue.main.async {
+            window = view.window
+            WindowChrome.register(view.window)
+            WindowChrome.hide()
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        if window == nil {
+            window = nsView.window
+        }
+        WindowChrome.register(nsView.window)
     }
 }

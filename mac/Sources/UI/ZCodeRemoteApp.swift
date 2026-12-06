@@ -39,6 +39,31 @@ struct ZCodeRemoteApp: App {
             CommandGroup(after: .appInfo) {
                 Button("检查更新…") { updaterController.checkForUpdates(nil) }
             }
+            InstanceCommands()
+        }
+    }
+}
+
+/// 系统菜单栏「实例」菜单：实例页没有原生顶栏，页面动作从这里进
+/// 菜单项一律可用：动作在点击时读当前实例页，没开实例页时点了不做事
+private struct InstanceCommands: Commands {
+    private var actions: InstanceActions? { InstanceActionsStore.current }
+
+    var body: some Commands {
+        CommandMenu("实例") {
+            Button("添加新实例") { actions?.addInstance() }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+            Button("刷新") { actions?.refresh() }
+                .keyboardShortcut("r", modifiers: .command)
+            Button("复制链接") { actions?.copyLink() }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+            Button("在 Safari 中打开") { actions?.openInSafari() }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+            Divider()
+            Button("删除实例…") { actions?.remove() }
+            Divider()
+            Button("返回实例列表") { actions?.backToList() }
+                .keyboardShortcut("[", modifiers: .command)
         }
     }
 }
