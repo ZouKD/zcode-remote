@@ -5,6 +5,16 @@
         <title>ZCode Remote 更新记录</title>
         <language>zh</language>
         <item>
+            <title>版本 1.14.0</title>
+            <pubDate>Sun, 06 Dec 2026 18:06:52 +0800</pubDate>
+            <sparkle:version>14</sparkle:version>
+            <sparkle:shortVersionString>1.14.0</sparkle:shortVersionString>
+            <description><![CDATA[<p>实例页红绿灯那一栏补回分界线，与网页内容之间有了清晰的边界。</p><p>那一栏的底色改为跟随网页顶栏的深浅色：远程页的深浅色由页面自身主题决定，与系统外观无关，此前浅色系统下会出现一条白边压着深色页面，页面切换主题时标题栏也不会跟着变。</p>]]></description>
+            <enclosure url="https://github.com/ZouKD/zcode-remote/releases/download/v1.14.0/ZCodeRemote-v1.14.0-mac.dmg"
+                length="2947530" type="application/octet-stream" sparkle:edSignature="HkFwjldr0WeO85JaJb2OEamrEyijD+QBYOKxxhNVlWFv4Oxu+yeJum9vldBzYtX9MSVPNDQUHex3P8KSWUCXCA==" />
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+        </item>
+        <item>
             <title>版本 1.13.0</title>
             <pubDate>Sun, 06 Dec 2026 16:30:25 +0800</pubDate>
             <sparkle:version>13</sparkle:version>
