@@ -65,6 +65,7 @@ private struct WebViewContainer: View {
     @State private var errorText: String?
     @State private var reloadToken = 0
     @State private var window: NSWindow?
+    @State private var pageColor: NSColor?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -73,7 +74,7 @@ private struct WebViewContainer: View {
                     .progressViewStyle(.linear)
                     .tint(.indigo)
             }
-            ZStack {
+            ZStack(alignment: .top) {
                 WebView(instance: instance,
                         reloadToken: reloadToken,
                         onProgress: { p in
@@ -83,9 +84,20 @@ private struct WebViewContainer: View {
                         onError: { message in
                             errorText = message
                             loading = false
+                        },
+                        onPageColor: { color in
+                            pageColor = color
+                            WindowChrome.setTitlebarColor(color)
                         })
                 if let errorText {
                     errorView(errorText)
+                }
+                // 透明标题栏下系统不画分隔线，这里补一条：标题栏与网页同为页面色时，
+                // 没有它两者会连成一片、看不出边界
+                if let pageColor {
+                    Rectangle()
+                        .fill(Color(nsColor: WindowChrome.separatorColor(for: pageColor)))
+                        .frame(height: 1)
                 }
             }
         }
@@ -164,6 +176,7 @@ private struct WebView: NSViewRepresentable {
     let reloadToken: Int
     let onProgress: (Double) -> Void
     let onError: (String) -> Void
+    let onPageColor: (NSColor) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -180,6 +193,11 @@ private struct WebView: NSViewRepresentable {
         )
         config.userContentController.add(context.coordinator, name: TaskDetector.messageHandlerName)
         config.userContentController.add(context.coordinator, name: TaskDetector.pullGateHandlerName)
+        // 只读探针：取网页顶栏底色，用来把标题栏染成同色（不改动页面任何样式）
+        config.userContentController.addUserScript(
+            WKUserScript(source: PageBackgroundProbe.source, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        )
+        config.userContentController.add(context.coordinator, name: PageBackgroundProbe.handlerName)
         let view = WKWebView(frame: .zero, configuration: config)
         // mac 恒桌面形态（CONTRACT ⑤）：无条件桌面 UA，不读 instance.desktopMode，
         // 也不设置 iOS-only 的 preferredContentMode
@@ -236,6 +254,15 @@ private struct WebView: NSViewRepresentable {
                 // 下拉刷新探测上报：mac 无 refreshControl 可摘，收到即丢弃。
                 // handler 本身保留——脚本探测段按契约逐字节不动，桥协议保持完整。
                 break
+            case PageBackgroundProbe.handlerName:
+                // 网页顶栏底色上报：把标题栏染成同色，红绿灯那条带与页面连成一片
+                if let payload = message.body as? [String: Any],
+                   let r = payload["r"] as? Double,
+                   let g = payload["g"] as? Double,
+                   let b = payload["b"] as? Double {
+                    let alpha = payload["a"] as? Double ?? 1
+                    parent.onPageColor(NSColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: alpha))
+                }
             default:
                 break
             }
