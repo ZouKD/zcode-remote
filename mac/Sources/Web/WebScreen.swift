@@ -83,17 +83,13 @@ private struct WebViewContainer: View {
                         onError: { message in
                             errorText = message
                             loading = false
-                        })
-                    // 标题栏隐藏后红绿灯悬浮在内容之上，左侧留白给它们，不压住网页自己的按钮
-                    .padding(.leading, 72)
+                        },
+                        onPageColor: { color in WindowChrome.setTitlebarColor(color) })
                 if let errorText {
                     errorView(errorText)
                 }
             }
         }
-        // NavigationStack 会给目的地视图预留一条标题栏高度的上边距，
-        // 隐藏标题栏后这条空白仍在，网页因此没能顶到窗口上沿
-        .ignoresSafeArea(.container, edges: .top)
         .background(WindowChromeView(window: $window))
         .onAppear {
             store.markOpened(instance.id)
@@ -169,6 +165,7 @@ private struct WebView: NSViewRepresentable {
     let reloadToken: Int
     let onProgress: (Double) -> Void
     let onError: (String) -> Void
+    let onPageColor: (NSColor) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -185,6 +182,11 @@ private struct WebView: NSViewRepresentable {
         )
         config.userContentController.add(context.coordinator, name: TaskDetector.messageHandlerName)
         config.userContentController.add(context.coordinator, name: TaskDetector.pullGateHandlerName)
+        // 只读探针：取网页顶栏底色，用来把标题栏染成同色（不改动页面任何样式）
+        config.userContentController.addUserScript(
+            WKUserScript(source: PageBackgroundProbe.source, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        )
+        config.userContentController.add(context.coordinator, name: PageBackgroundProbe.handlerName)
         let view = WKWebView(frame: .zero, configuration: config)
         // mac 恒桌面形态（CONTRACT ⑤）：无条件桌面 UA，不读 instance.desktopMode，
         // 也不设置 iOS-only 的 preferredContentMode
@@ -241,6 +243,15 @@ private struct WebView: NSViewRepresentable {
                 // 下拉刷新探测上报：mac 无 refreshControl 可摘，收到即丢弃。
                 // handler 本身保留——脚本探测段按契约逐字节不动，桥协议保持完整。
                 break
+            case PageBackgroundProbe.handlerName:
+                // 网页顶栏底色上报：把标题栏染成同色，红绿灯那条带与页面连成一片
+                if let payload = message.body as? [String: Any],
+                   let r = payload["r"] as? Double,
+                   let g = payload["g"] as? Double,
+                   let b = payload["b"] as? Double {
+                    let alpha = payload["a"] as? Double ?? 1
+                    parent.onPageColor(NSColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: alpha))
+                }
             default:
                 break
             }
