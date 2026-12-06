@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- macOS 版更新清单（Sparkle 读取，每个版本在最上面加一个 <item>，做法见 README「macOS 版 → 应用内更新」） -->
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <channel>
+        <title>ZCode Remote 更新记录</title>
+        <language>zh</language>
+    </channel>
+</rss>

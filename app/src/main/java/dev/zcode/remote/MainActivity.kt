@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -24,6 +25,7 @@ class MainActivity : Activity() {
     private lateinit var binding: ActivityMainBinding
     private val instances = mutableListOf<Instance>()
     private lateinit var adapter: InstanceAdapter
+    private var downloading = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,6 +38,7 @@ class MainActivity : Activity() {
         binding.btnAdd.setOnClickListener { startActivity(Intent(this, ScanActivity::class.java)) }
         binding.btnAddEmpty.setOnClickListener { startActivity(Intent(this, ScanActivity::class.java)) }
         binding.btnQuota.setOnClickListener { startActivity(QuotaActivity.intent(this)) }
+        binding.updateBtn.setOnClickListener { startUpdate() }
 
         reload()
         if (savedInstanceState == null) {
@@ -46,6 +49,7 @@ class MainActivity : Activity() {
             if (!fromOutside) restoreLastPage()
         }
         ensureNotificationPermission()
+        AppUpdater.check(applicationContext)
     }
 
     /** 任务结束提醒要发通知（桌面图标红点的来源），API 33+ 需运行时授权，问一次即可。 */
@@ -80,6 +84,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         reload()
+        refreshUpdateBar()
+        AppUpdater.onChecked = { refreshUpdateBar() }
         // 实例/topic 可能在别处被改（编辑页、删除、通知点击），回来时对齐监听
         TaskListenService.ensure(this)
     }
@@ -87,7 +93,48 @@ class MainActivity : Activity() {
     override fun onPause() {
         // 退后台/跳转页面时记录停留位置：onNewIntent 热恢复的依据
         LastPage.markList(this)
+        AppUpdater.onChecked = null
         super.onPause()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == RC_INSTALL_SOURCE && packageManager.canRequestPackageInstalls()) startUpdate()
+    }
+
+    private fun refreshUpdateBar() {
+        val release = AppUpdater.latest
+        binding.updateBar.visibility = if (release == null) View.GONE else View.VISIBLE
+        if (release == null) return
+        binding.updateText.text = getString(R.string.update_available, release.version)
+        binding.updateBtn.isEnabled = !downloading
+        binding.updateBtn.setText(R.string.update_action)
+    }
+
+    /** 有新版本时下载并安装；首次需先到系统设置允许本应用安装未知来源应用 */
+    private fun startUpdate() {
+        val release = AppUpdater.latest ?: return
+        if (downloading) return
+        if (!packageManager.canRequestPackageInstalls()) {
+            startActivityForResult(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")),
+                RC_INSTALL_SOURCE
+            )
+            return
+        }
+        downloading = true
+        binding.updateBtn.isEnabled = false
+        AppUpdater.install(
+            this, release,
+            onProgress = { percent ->
+                binding.updateBtn.text = getString(R.string.update_downloading, percent)
+            },
+            onDone = {
+                downloading = false
+                refreshUpdateBar()
+            }
+        )
     }
 
     private fun reload() {
@@ -211,6 +258,8 @@ class MainActivity : Activity() {
     companion object {
         /** 进程级标记：一次存活期内只自动打开一次，避免从页面返回列表后被反复拉回。 */
         private var autoOpened = false
+
+        private const val RC_INSTALL_SOURCE = 2
     }
 }
 

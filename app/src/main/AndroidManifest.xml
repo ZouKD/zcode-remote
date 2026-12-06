@@ -8,6 +8,8 @@
     <!-- ntfy 监听前台服务（锁屏/后台也能收到任务结束推送） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- 应用内更新：下载新版本后交系统安装器覆盖安装（系统会弹确认框） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="true"
@@ -77,6 +79,10 @@
             android:name=".TaskListenService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <receiver
+            android:name=".InstallResultReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

@@ -50,6 +50,10 @@ android {
     buildFeatures {
         viewBinding true
     }
+    // 供单测核对 app/latest.json 是否指向正在构建的版本
+    testOptions {
+        unitTests.all { it.systemProperty("zcode.versionName", defaultConfig.versionName) }
+    }
 }
 
 // 零资源依赖红线：只允许纯 JAR 依赖（不进资源链接管线，见 wayfinder/T8）。

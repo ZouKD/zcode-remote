@@ -3,10 +3,10 @@
 一个可直接安装的客户端：内嵌 WebView 打开电脑端 ZCode 的「远程访问」页面，
 并支持管理多个实例 —— 家里电脑、公司电脑各一个，一键切换。
 
-- **Android**：见下文「安装」「从源码构建」，APK 在 Release 页直接下载；
+- **Android**：见下文「安装」「从源码构建」，APK 在 Release 页直接下载，装好后可在应用内更新；
 - **iOS / iPadOS**：见文末「iOS 版」，应用内扫码 + 多实例，iPad 以桌面形态（PC 形式）加载；
 - **macOS**：见文末「macOS 版」，在公司 Mac 上遥控家里电脑的 ZCode——纯 swiftc 构建，
-  无需 Xcode，无需开发者账号。
+  无需 Xcode，无需开发者账号，可在应用内更新。
 
 **工作原理**：ZCode 桌面端（v3.14+）内置「远程访问」，会生成一个经 `zcode.z.ai` 云中继的
 扫码网址（`https://zcode.z.ai/remote/v4?sid=…&hash=…&mid=…&name=…`）。手机打开该网址
@@ -177,6 +177,16 @@ keytool -genkeypair -keystore keystore/release.keystore -alias zcode-remote \
 
 注意：换签名密钥后需卸载重装（Android 校验签名一致性）。
 
+### 应用内更新
+
+启动时后台检查新版本，发现后在主页显示「发现新版本 X.Y.Z」，点「更新」即下载并交给
+系统安装器，在系统确认框点一下完成覆盖安装（数据保留）。首次更新需在系统设置里
+允许本应用「安装未知应用」。检查或下载失败一律静默，不影响正常使用。
+
+最新版本记在 `app/latest.json`（`version` + `url`）。**发布安卓版时同步更新它**，
+单元测试会校验它与 `versionName` 一致，漏改则测试失败。更新包必须与已安装版本同一签名：
+装过上游官方包的设备要先卸载重装，之后才能用应用内更新。
+
 ## 工程结构
 
 ```
@@ -240,12 +250,52 @@ open mac/build/ZCodeRemote.app
 ```
 
 - 最低系统 macOS 14.0；依赖仅 Command Line Tools（`swiftc` / `codesign`），
-  不需要完整 Xcode，也没有 .xcodeproj / xcodegen——所有源码编译为单一目标；
+  不需要完整 Xcode，也没有 .xcodeproj / xcodegen——所有源码编译为单一目标。
+  首次构建会联网下载 Sparkle 更新框架（官方预编译发行包，按固定 SHA-256 校验后
+  缓存在 `mac/build/sparkle/`）；
 - **ad-hoc 签名本地分发**：不申请 Developer ID、不做公证。本机构建本机 `open` 直跑；
   把 `.app` 拷给别的 Mac 时若被 Gatekeeper 拦下，到「系统设置 → 隐私与安全性」
   点「仍要打开」放行；
 - 仓库 CI（`mac-build` workflow）在 `mac/` 代码变更时自动构建，并把
   `ZCodeRemote.app` 打成 zip 上传（Artifacts），下载解压即可用。
+
+### 应用内更新
+
+内置 Sparkle 更新框架：启动后按天自动检查更新，应用菜单里也有「检查更新…」。
+更新清单是仓库里的 `mac/appcast.xml`，更新包用 EdDSA 私钥签名，公钥写在
+`mac/Info.plist` 的 `SUPublicEDKey`。ad-hoc 签名的应用可以更新：Sparkle 只要求
+「新包自身签名有效」且「EdDSA 签名通过」，不要求新旧包的代码签名一致。
+
+首次启用（一次性）——生成密钥对，**私钥存入登录钥匙串**，终端打印公钥：
+
+```bash
+mac/build/sparkle/Sparkle-*/bin/generate_keys          # 把打印的公钥填进 mac/Info.plist
+mac/build/sparkle/Sparkle-*/bin/generate_keys -x 备份文件   # 导出私钥备份，务必备份
+```
+
+私钥丢失后，已装出的旧版本无法验证新版本的签名，只能手动下载覆盖安装。
+
+发布 macOS 版（打完 dmg 之后）：
+
+```bash
+mac/build/sparkle/Sparkle-*/bin/sign_update dist/ZCodeRemote-vX.Y.Z-mac.dmg
+# 输出 sparkle:edSignature="…" length="…"，把这两个属性原样填进下面 <enclosure>
+```
+
+在 `mac/appcast.xml` 最上面加一个条目，随发布提交一起推送，再创建 Release 上传 dmg：
+
+```xml
+<item>
+    <title>版本 X.Y.Z</title>
+    <pubDate>Sat, 05 Dec 2026 23:00:00 +0800</pubDate>
+    <sparkle:version>构建号，即 CFBundleVersion</sparkle:version>
+    <sparkle:shortVersionString>X.Y.Z</sparkle:shortVersionString>
+    <description><![CDATA[<p>这次的更新说明。</p>]]></description>
+    <enclosure url="https://github.com/ZouKD/zcode-remote/releases/download/vX.Y.Z/ZCodeRemote-vX.Y.Z-mac.dmg"
+        length="字节数" type="application/octet-stream" sparkle:edSignature="签名" />
+    <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+</item>
+```
 
 ### 添加实例（无相机扫码，粘贴 / 二维码截图导入）
 

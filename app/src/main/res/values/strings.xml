@@ -112,4 +112,11 @@
     <string name="scan_hint_accounts">对准电脑端导出的账号二维码</string>
     <string name="scan_invalid_account">二维码里没有账号信息：%1$s</string>
     <string name="scan_accounts_imported">已导入：新增 %1$d 个，更新 %2$d 个</string>
+
+    <!-- 应用内更新 -->
+    <string name="update_available">发现新版本 %1$s</string>
+    <string name="update_action">更新</string>
+    <string name="update_downloading">下载中 %1$d%%</string>
+    <string name="update_failed">更新下载失败，请稍后重试</string>
+    <string name="install_failed">安装失败</string>
 </resources>

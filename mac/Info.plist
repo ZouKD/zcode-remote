@@ -24,6 +24,14 @@
 	<string>AppIcon</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<!-- 应用内更新（Sparkle）：更新清单地址，以及校验更新包签名用的 EdDSA 公钥
+	     （对应的私钥在登录钥匙串，丢了旧版本就无法验证新版本，备份方法见 README「macOS 版 → 应用内更新」） -->
+	<key>SUFeedURL</key>
+	<string>https://raw.githubusercontent.com/ZouKD/zcode-remote/main/mac/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>sOhmSwQSRGjuiXjkov4KQ/YyzfSJaMp8GuUGwWc9bCI=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
 	<!-- 相机仅用于扫码（实例绑定二维码 + 额度凭据二维码）；macOS 10.14+ 缺此 key 访问相机会被系统直接终止 -->
 	<key>NSCameraUsageDescription</key>
 	<string>用于扫描电脑端 ZCode「远程访问」二维码与账号额度凭据二维码。</string>
