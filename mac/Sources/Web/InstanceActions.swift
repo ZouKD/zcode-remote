@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 实例页的动作集合：网页顶栏已移除，动作改由系统菜单栏「实例」触发
+/// 实例页的动作集合：网页顶栏已移除，动作改由系统菜单栏的「实例」「页面」菜单触发
 struct InstanceActions {
     var instanceID: UUID
     var addInstance: () -> Void

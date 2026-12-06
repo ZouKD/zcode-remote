@@ -97,7 +97,7 @@ private struct WebViewContainer: View {
             TaskDone.pageVisible = true
             TaskDone.visibleInstanceID = instance.id
             TaskDone.clear(for: instance.id)
-            // 页面动作改由系统菜单栏「实例」承载（mac 实例页没有原生顶栏）
+            // 页面动作改由系统菜单栏的「实例」「页面」菜单承载（mac 实例页没有原生顶栏）
             InstanceActionsStore.current = actions
         }
         .onDisappear {
@@ -110,7 +110,7 @@ private struct WebViewContainer: View {
         }
     }
 
-    /// 菜单栏「实例」菜单的动作
+    /// 菜单栏「实例」「页面」菜单的动作
     private var actions: InstanceActions {
         InstanceActions(
             instanceID: instance.id,

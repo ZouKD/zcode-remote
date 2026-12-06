@@ -8,6 +8,13 @@
 	<string>ZCodeRemote</string>
 	<key>CFBundleName</key>
 	<string>ZCode Remote</string>
+	<!-- 声明中文为唯一支持语言：应用菜单（关于/隐藏/退出等）由系统提供，跟随应用本地化显示中文 -->
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_CN</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh_CN</string>
+	</array>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
