@@ -5,3 +5,5 @@ DerivedData/
 *.xcworkspace
 xcuserdata/
 .DS_Store
+# xcodegen 从 project.yml 生成
+ZCodeRemote/Info.plist
