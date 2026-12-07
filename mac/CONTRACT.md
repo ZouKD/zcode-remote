@@ -85,7 +85,7 @@ enum TaskDone {
     static var appActive: Bool                    // App 是否前台（入口 scenePhase == .active）
     static var userWatching: Bool { get }         // pageVisible && appActive
     static func requestAuthorization() -> Void
-    static func handleFinished(instanceID: UUID, interrupted: Bool = false) -> Void
+    static func handleFinished(instanceID: UUID, interrupted: Bool = false, outcome: String? = nil, sessionTitle: String? = nil) -> Void
     static func handlePush(instanceID: UUID, title: String, body: String) -> Void
     static func clear(for instanceID: UUID) -> Void
     static func syncBadge() -> Void               // Dock 角标 = 未读实例数

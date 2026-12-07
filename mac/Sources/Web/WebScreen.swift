@@ -259,16 +259,18 @@ private struct WebView: NSViewRepresentable {
                                    didReceive message: WKScriptMessage) {
             switch message.name {
             case TaskDetector.messageHandlerName:
-                // payload: {outcome:"completed"|"failed"|"interrupted"|"needsPermission"|"needsInput"}
+                // payload: {outcome:"completed"|"failed"|"interrupted"|"needsPermission"|"needsInput", title?:"会话标题"}
                 // 为协议判定结果；旧版流量通道为 {"watchedMs":N} / {"interrupted":true}
                 var interrupted = false
                 var outcome: String?
+                var sessionTitle: String?
                 if let data = (message.body as? String)?.data(using: .utf8),
                    let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     interrupted = obj["interrupted"] as? Bool ?? false
                     if let o = obj["outcome"] as? String, !o.isEmpty { outcome = o }
+                    if let t = obj["title"] as? String, !t.isEmpty { sessionTitle = t }
                 }
-                TaskDone.handleFinished(instanceID: parent.instance.id, interrupted: interrupted, outcome: outcome)
+                TaskDone.handleFinished(instanceID: parent.instance.id, interrupted: interrupted, outcome: outcome, sessionTitle: sessionTitle)
             case TaskDetector.pullGateHandlerName:
                 // 下拉刷新探测上报：mac 无 refreshControl 可摘，收到即丢弃。
                 // handler 本身保留——脚本探测段按契约逐字节不动，桥协议保持完整。

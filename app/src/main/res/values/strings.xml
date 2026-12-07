@@ -74,16 +74,18 @@
     <string name="dot_unread">这台电脑有任务已完成的提醒</string>
     <string name="notif_channel">任务提醒</string>
     <string name="notif_channel_desc">电脑端 ZCode 任务结束提醒</string>
-    <string name="notif_title">ZCode 任务已结束</string>
+    <string name="notif_title">任务完成</string>
     <string name="notif_text">「%1$s」的任务执行完毕，点击查看</string>
-    <string name="notif_title_interrupted">ZCode 任务异常中断</string>
+    <string name="notif_title_interrupted">任务中断</string>
     <string name="notif_text_interrupted">「%1$s」执行中与电脑的连接断开，任务状态请打开确认</string>
-    <string name="notif_title_failed">ZCode 任务执行失败</string>
+    <string name="notif_title_failed">任务失败</string>
     <string name="notif_text_failed">「%1$s」的任务未能完成，点击查看详情</string>
-    <string name="notif_title_needs_permission">ZCode 等待你确认</string>
+    <string name="notif_title_needs_permission">需要授权</string>
     <string name="notif_text_needs_permission">「%1$s」的任务需要授权才能继续，点击处理</string>
-    <string name="notif_title_needs_input">ZCode 等待你回答</string>
+    <string name="notif_title_needs_input">等待回答</string>
     <string name="notif_text_needs_input">「%1$s」的任务在等你选择或补充信息，点击处理</string>
+    <!-- 协议带会话标题时的正文：实例名 + 标题，替代上面的通用文案 -->
+    <string name="notif_text_session">「%1$s」· %2$s</string>
     <!-- 账号额度 -->
     <string name="quota_title">账号额度</string>
     <string name="quota_refresh_all">全部刷新</string>

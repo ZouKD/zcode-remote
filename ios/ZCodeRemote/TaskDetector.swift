@@ -20,8 +20,8 @@ import SwiftUI
 /// 等待确权时流量同样安静，流量判定会把「等确认」误报成「已完成」。
 ///
 /// 断连：进入有任务后连接断开（3s 内无自动重连）仍按流量兜底上报中断。
-/// 通知 payload：{outcome:"completed"|"failed"|"interrupted"|"needsPermission"|"needsInput"}；
-/// 旧流量通道的 {watchedMs:N} / {interrupted:true} 保持兼容。
+/// 通知 payload：{outcome:"completed"|"failed"|"interrupted"|"needsPermission"|"needsInput", title?:"会话标题"}；
+/// 旧流量通道的 {watchedMs:N} / {interrupted:true} 保持兼容（无 title）。
 ///
 /// 下拉刷新探测：远程页是「外层不滚、聊天记录是内层滚动容器」的布局，UIRefreshControl
 /// 只看主 scrollView 位置，内层滚动一律被误判成下拉刷新。脚本在 touchstart 时探测
@@ -62,7 +62,7 @@ enum TaskDetector {
           var watched = {};
           var rpcAsm = {};
           var active = false;      // 一旦解出会话状态，流量兜底让位
-          var stats = { msgs: 0, task: 0, sess: 0 };   // 本机调试计数：收到的消息数与两类状态事件数
+            var stats = { msgs: 0, task: 0, sess: 0, topic: 0 };   // 本机调试计数：收到的消息数与三类状态事件数
 
           function b64Bytes(b64) {
             var bin = atob(b64);
@@ -114,50 +114,90 @@ enum TaskDetector {
             } catch (e) { return null; }
           }
 
-          function pendingOf(s) {
-            var pi = s.pendingInteraction;
-            if (pi && (pi.kind === 'permission' || pi.kind === 'userInput')) return pi.kind;
-            var arr = s.pendingInteractions;
-            if (arr && arr.length) {
+            // 确权类型归一：插件安装授权、工作区 hook 审核与普通授权一样需要用户放行
+            function pendingKind(kind) {
+              if (kind === 'userInput') return 'userInput';
+              if (kind === 'permission' || kind === 'pluginInstall' || kind === 'workspaceHookReview') return 'permission';
+              return null;
+            }
+            function pendingOf(s) {
+              var pi = s.pendingInteraction;
+              if (pi) { var pk = pendingKind(pi.kind); if (pk) return pk; }
+              var arr = s.pendingInteractions;
+              if (arr && arr.length) {
+                var hasUI = false, hasPerm = false;
+                for (var i = 0; i < arr.length; i++) {
+                  var it = arr[i] || {};
+                  var k = pendingKind(it.kind || (it.payload && it.payload.kind));
+                  if (k === 'userInput') hasUI = true;
+                  if (k === 'permission') hasPerm = true;
+                }
+                if (hasUI) return 'userInput';
+                if (hasPerm) return 'permission';
+              }
+              var summ = s.pendingInteractionSummary;
+              if (summ) {
+                if (summ.userInputCount) return 'userInput';
+                if (summ.permissionCount) return 'permission';
+              }
+              return null;
+            }
+            function stateOf(sid) {
+              if (!sessions[sid]) sessions[sid] = { armed: false, pending: null, phase: null, title: null, updatedAt: 0, seq: 0 };
+              return sessions[sid];
+            }
+            // 任务索引路径：确权可能随 task 一起下发（页面 UI 侧会把 session 的确权状态派生到 task 上）
+            function taskPendingOf(t) {
+              var pi = t.pendingInteraction || (t.meta && t.meta.pendingInteraction);
+              if (pi) { var pk = pendingKind(pi.kind); if (pk) return pk; }
+              var c = t.activity && t.activity.pendingInteractions;
+              if (c) {
+                if (c.userInputCount) return 'userInput';
+                if (c.permissionCount) return 'permission';
+              }
+              return null;
+            }
+            // 会话视图快照：pendingInteractions 是数组，条目形如 {interactionId, payload:{kind}}
+            function snapshotPendingOf(snap) {
+              var arr = snap && snap.pendingInteractions;
+              if (!arr || !arr.length) return null;
               var hasUI = false, hasPerm = false;
               for (var i = 0; i < arr.length; i++) {
-                if (arr[i] && arr[i].kind === 'userInput') hasUI = true;
-                if (arr[i] && arr[i].kind === 'permission') hasPerm = true;
+                var it = arr[i] || {};
+                var k = pendingKind(it.kind || (it.payload && it.payload.kind));
+                if (k === 'userInput') hasUI = true;
+                if (k === 'permission') hasPerm = true;
               }
               if (hasUI) return 'userInput';
               if (hasPerm) return 'permission';
+              return null;
             }
-            var summ = s.pendingInteractionSummary;
-            if (summ) {
-              if (summ.userInputCount) return 'userInput';
-              if (summ.permissionCount) return 'permission';
-            }
-            return null;
-          }
-          function stateOf(sid) {
-            if (!sessions[sid]) sessions[sid] = { armed: false, pending: null, phase: null };
-            return sessions[sid];
-          }
-          function emit(ev) {
+            // 标题从会话状态缓存带出，供拿不到会话标识的上报路径（如无 sessionId 的 row）复用
+            function emit(sid, ev) {
             active = true;
             // 用户正盯着页面就不打扰，与流量兜底口径一致
             if (!document.hidden) return;
+            var st = sessions[sid];
+            if (st && st.title) ev.title = st.title;
             postTask(ev);
           }
           function onSession(s) {
-            if (!s || !s.sessionId || !watched[s.sessionId]) return;
+            if (!s || !s.sessionId) return;
 
-            var st = stateOf(s.sessionId);
             var pending = pendingOf(s);
+            // 非当前会话也要处理确权：任务列表视图只推 sessions-index，没有 conversation 话题可置 watched
+            if (!watched[s.sessionId] && !pending) return;
+            var st = stateOf(s.sessionId);
+            if (s.title) st.title = s.title;
             var phase = s.phase;
             if (pending !== st.pending) {
-              if (pending) emit({ outcome: pending === 'userInput' ? 'needsInput' : 'needsPermission' });
+              if (pending) emit(s.sessionId, { outcome: pending === 'userInput' ? 'needsInput' : 'needsPermission' });
               st.pending = pending;
             }
             if (phase === 'running' || phase === 'prewarming') {
               st.armed = true;
             } else if (TERMINAL[phase]) {
-              if (st.armed && !pending) emit({ outcome: TERMINAL[phase] });
+              if (st.armed && !pending) emit(s.sessionId, { outcome: TERMINAL[phase] });
               st.armed = false;
             }
             st.phase = phase;
@@ -170,55 +210,92 @@ enum TaskDetector {
           // （idle/running/waiting/completed/error），页面停在任务列表时也能收到
           function onTask(t) {
             if (!t || !t.address || !t.address.taskId) return;
-            var st = stateOf(t.address.taskId);
+            var sid = t.address.taskId;
+            var st = stateOf(sid);
+            // 重连会重放旧帧：按 meta.updatedAt 丢弃比已见过更旧的事件
+            var updatedAt = t.meta && t.meta.updatedAt;
+            if (updatedAt && st.updatedAt && updatedAt < st.updatedAt) return;
+            if (updatedAt) st.updatedAt = updatedAt;
+            if (t.meta && t.meta.title) st.title = t.meta.title;
             var status = t.liveStatus;
             var phase = t.activity && t.activity.phase;
-            if (status === 'running' || phase === 'running' || phase === 'prewarming') {
-              st.armed = true;
+            var terminal = status === 'completed' || status === 'error';
+            // 终态优先：完成/失败帧上残留的 pending 是过期信息，既不能据此发「需要授权」，
+            // 也不能让它挡住完成上报（否则会漏报完成并反复重报等待）
+            if (terminal) {
               st.pending = null;
-            } else if (status === 'waiting') {
-              st.armed = true;
-              if (st.pending !== 'waiting') {
-                st.pending = 'waiting';
-                emit({ outcome: 'needsPermission' });
-              }
-            } else if (status === 'completed' || status === 'error') {
               var outcome = status === 'error' ? 'failed'
                 : (phase === 'completedInterrupted' ? 'interrupted' : 'completed');
-              if (st.armed && !st.pending) emit({ outcome: outcome });
+              if (st.armed) emit(sid, { outcome: outcome });
               st.armed = false;
-              st.pending = null;
+            } else {
+              var pending = taskPendingOf(t);
+              if (!pending && status === 'waiting') pending = 'permission';
+              if (pending) {
+                st.armed = true;
+                if (st.pending !== pending) {
+                  st.pending = pending;
+                  emit(sid, { outcome: pending === 'userInput' ? 'needsInput' : 'needsPermission' });
+                }
+              } else if (st.pending) {
+                st.pending = null;
+              }
+              if (status === 'running' || phase === 'running' || phase === 'prewarming') st.armed = true;
             }
             st.phase = status || phase;
           }
-          function onRow(row) {
+          // topicSid 来自外层话题帧：row 自身几乎不带 sessionId，靠它避免回退到「第一个打开的会话」
+          function onRow(row, topicSid) {
             var kind = row && row.kind;
             if (kind !== 'permission' && kind !== 'userInput') return;
-            var sid = row.sessionId || firstWatched();
+            var sid = row.sessionId || topicSid || firstWatched();
             if (!sid) return;
             var st = stateOf(sid);
             if (st.pending !== kind) {
               st.pending = kind;
-              emit({ outcome: kind === 'userInput' ? 'needsInput' : 'needsPermission' });
+              emit(sid, { outcome: kind === 'userInput' ? 'needsInput' : 'needsPermission' });
             }
           }
-          function handleInner(o) {
+          function handleInner(o, sid) {
             if (!o || typeof o !== 'object') return;
             if (typeof o.topic === 'string' && o.topic.indexOf('conversation/') === 0) {
-              var sid = o.topic.slice(13);
-              watched[sid] = true;
-              stateOf(sid);
+              var own = o.topic.slice(13);
+              watched[own] = true;
+              stateOf(own);
               stats.topic += 1;
-              if (o.frame) handleInner(o.frame);
-              if (o.payload) handleInner(o.payload);
+              if (o.frame) handleInner(o.frame, own);
+              if (o.payload) handleInner(o.payload, own);
               return;
             }
             if (o.kind === 'snapshot') {
-              var list = (o.snapshot && o.snapshot.sessions) || [];
+              var snap = o.snapshot || {};
+              // 会话视图快照：确权信号是 pendingInteractions 数组，标题在 meta.title
+              if (typeof snap.sessionId === 'string') {
+                var csid = snap.sessionId;
+                watched[csid] = true;
+                var cst = stateOf(csid);
+                // 重订阅可能拿到比已处理增量更旧的快照：带 seq 时丢弃更旧的
+                if (typeof snap.seq === 'number' && cst.seq && snap.seq < cst.seq) return;
+                if (typeof snap.seq === 'number') cst.seq = snap.seq;
+                // 快照只补空标题：晚到的旧快照不该覆盖增量已写入的标题
+                if (!cst.title && snap.meta && snap.meta.title) cst.title = snap.meta.title;
+                var cp = snapshotPendingOf(snap);
+                // 空数组不当作「已解除」：旧快照会把新的 pending 误清，解除交给后续 upsert
+                if (cp && cp !== cst.pending) {
+                  cst.armed = true;
+                  cst.pending = cp;
+                  emit(csid, { outcome: cp === 'userInput' ? 'needsInput' : 'needsPermission' });
+                }
+                var cphase = snap.control && snap.control.phase;
+                if (cphase === 'running' || cphase === 'prewarming') cst.armed = true;
+              }
+              var list = (snap.sessions) || [];
               for (var i = 0; i < list.length; i++) {
                 var st = stateOf(list[i].sessionId);
                 st.phase = list[i].phase;
                 st.pending = pendingOf(list[i]);
+                // 打开页面时任务已在跑：标题必须在此存下，否则首条通知没有会话标题
+                if (list[i].title) st.title = list[i].title;
                 // 快照里正在跑的会话要置 armed：打开页面时任务在跑，结束后仍需提醒
                 st.armed = list[i].phase === 'running' || list[i].phase === 'prewarming';
               }
@@ -231,11 +308,13 @@ enum TaskDetector {
                 if (!d) continue;
                 if (d.op === 'session.upserted') { stats.sess += 1; onSession(d.session); }
                 else if (d.op === 'task.upserted' && d.task) { stats.task += 1; onTask(d.task); }
-                else if ((d.op === 'row.appended' || d.op === 'row.upserted') && d.row) onRow(d.row);
+                else if ((d.op === 'row.appended' || d.op === 'row.upserted') && d.row) onRow(d.row, sid);
               }
               return;
             }
-            if (o.payload) handleInner(o.payload);
+            // 非 conversation 话题也可能是嵌套信封（如 sessions-index 的 frame.payload），逐层下钻
+            if (o.frame) handleInner(o.frame, sid);
+            if (o.payload) handleInner(o.payload, sid);
           }
           function feed(data) {
             stats.msgs += 1;
@@ -282,7 +361,7 @@ enum TaskDetector {
             inspect: function () {
               var out = { active: active, stats: stats, watched: [], sessions: {} };
               for (var k in watched) out.watched.push(k);
-              for (var s in sessions) out.sessions[s] = { phase: sessions[s].phase, armed: sessions[s].armed, pending: sessions[s].pending };
+              for (var s in sessions) out.sessions[s] = { phase: sessions[s].phase, armed: sessions[s].armed, pending: sessions[s].pending, title: sessions[s].title };
               return out;
             }
           };
@@ -461,13 +540,13 @@ enum TaskDone {
     }
 
     /// 检测脚本上报：任务结束（interrupted=执行中连接断开，任务状态未知）。用户在场时视为亲眼看到，不打扰。
-    static func handleFinished(instanceID: UUID, interrupted: Bool = false, outcome: String? = nil) {
+    static func handleFinished(instanceID: UUID, interrupted: Bool = false, outcome: String? = nil, sessionTitle: String? = nil) {
         guard !userWatching else { return }
         let store = InstanceStore.shared
         guard store.instance(instanceID) != nil else { return }
         store.markDone(instanceID)
         syncBadge()
-        postNotification(instanceID: instanceID, interrupted: interrupted, outcome: outcome)
+        postNotification(instanceID: instanceID, interrupted: interrupted, outcome: outcome, sessionTitle: sessionTitle)
     }
 
     /// 用户打开该实例：消化红点与提醒。
@@ -485,33 +564,51 @@ enum TaskDone {
             .setBadgeCount(InstanceStore.shared.unreadDoneCount)
     }
 
-    private static func postNotification(instanceID: UUID, interrupted: Bool, outcome: String?) {
+    private static func postNotification(instanceID: UUID, interrupted: Bool, outcome: String?, sessionTitle: String? = nil) {
         guard let instance = InstanceStore.shared.instance(instanceID) else { return }
         let content = UNMutableNotificationContent()
         switch outcome {
         case "failed":
-            content.title = "ZCode 任务执行失败"
-            content.body = "「\(instance.name)」的任务未能完成，点击查看详情"
+            content.title = "任务失败"
         case "needsPermission":
-            content.title = "ZCode 等待你确认"
-            content.body = "「\(instance.name)」的任务需要授权才能继续，点击处理"
+            content.title = "需要授权"
         case "needsInput":
-            content.title = "ZCode 等待你回答"
-            content.body = "「\(instance.name)」的任务在等你选择或补充信息，点击处理"
+            content.title = "等待回答"
         case "interrupted":
-            content.title = "ZCode 任务异常中断"
-            content.body = "「\(instance.name)」执行中与电脑的连接断开，任务状态请打开确认"
+            content.title = "任务中断"
         default:
-            if interrupted {
-                content.title = "ZCode 任务异常中断"
+            content.title = interrupted ? "任务中断" : "任务完成"
+        }
+        // 有会话标题时正文改为「实例名」· 标题，便于区分并行任务；否则回退通用说明
+        if let t = sessionTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty {
+            content.body = "「\(instance.name)」· \(truncate(t))"
+        } else {
+            switch outcome {
+            case "failed":
+                content.body = "「\(instance.name)」的任务未能完成，点击查看详情"
+            case "needsPermission":
+                content.body = "「\(instance.name)」的任务需要授权才能继续，点击处理"
+            case "needsInput":
+                content.body = "「\(instance.name)」的任务在等你选择或补充信息，点击处理"
+            case "interrupted":
                 content.body = "「\(instance.name)」执行中与电脑的连接断开，任务状态请打开确认"
-            } else {
-                content.title = "ZCode 任务已结束"
-                content.body = "「\(instance.name)」的任务执行完毕，打开查看"
+            default:
+                if interrupted {
+                    content.body = "「\(instance.name)」执行中与电脑的连接断开，任务状态请打开确认"
+                } else {
+                    content.body = "「\(instance.name)」的任务执行完毕，打开查看"
+                }
             }
         }
         content.sound = .default
         let request = UNNotificationRequest(identifier: instanceID.uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
+    }
+
+    /// 会话标题超出上限时截断加省略号，避免通知栏二次截断出现双省略号
+    static let sessionTitleMax = 24
+
+    static func truncate(_ title: String, max: Int = sessionTitleMax) -> String {
+        title.count <= max ? title : String(title.prefix(max)) + "…"
     }
 }

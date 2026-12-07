@@ -5,6 +5,16 @@
         <title>ZCode Remote 更新记录</title>
         <language>zh</language>
         <item>
+            <title>版本 1.16.0</title>
+            <pubDate>Mon, 07 Dec 2026 18:50:28 +0800</pubDate>
+            <sparkle:version>16</sparkle:version>
+            <sparkle:shortVersionString>1.16.0</sparkle:shortVersionString>
+            <description><![CDATA[<p>任务提醒能看清是哪个任务了：标题改为简洁的状态——任务完成 / 任务失败 / 任务中断 / 需要授权 / 等待回答，正文显示「电脑名」· 会话标题（超过 24 字截断）。同时跑多个任务时，不用点开就能判断该不该回去处理。</p><p>补齐了「需要授权」「等待回答」的真实状态来源，并修复多任务并行时通知可能对应到别的会话、以及断线重连后对已完成任务误报的问题。</p>]]></description>
+            <enclosure url="https://github.com/ZouKD/zcode-remote/releases/download/v1.16.0/ZCodeRemote-v1.16.0-mac.dmg"
+                length="2973512" type="application/octet-stream" sparkle:edSignature="S9hJwEw3NfJhSwjXHbbhgBkq6qjcTmCEExDUTerCfOqonmRJl1nbjKBgCGOFDqoKfGHgT0ivPaLXr/8759hBBg==" />
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+        </item>
+        <item>
             <title>版本 1.15.0</title>
             <pubDate>Mon, 07 Dec 2026 09:35:00 +0800</pubDate>
             <sparkle:version>15</sparkle:version>

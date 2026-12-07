@@ -49,13 +49,13 @@ enum TaskTestHarness {
             return out;
           }
           var seq = 0;
-          function feed(sid, payload) {
+          function feedTopic(topic, payload) {
             var proto = window.__zcTaskProto;
             if (!proto) { post({ step: 'no-proto' }); return false; }
             seq += 1;
             var body = {
-              wireVersion: 3, kind: 'complete', topic: 'conversation/' + sid,
-              frame: { topic: 'conversation/' + sid, subscriptionId: 'sub_test', sentAt: Date.now(), fromSeq: 1, toSeq: 2, payload: payload }
+              wireVersion: 3, kind: 'complete', topic: topic,
+              frame: { topic: topic, subscriptionId: 'sub_test', sentAt: Date.now(), fromSeq: 1, toSeq: 2, payload: payload }
             };
             var bytes = ipcFrame(body);
             proto.feed(JSON.stringify({
@@ -69,8 +69,11 @@ enum TaskTestHarness {
             }));
             return true;
           }
+          function feed(sid, payload) {
+            return feedTopic('conversation/' + sid, payload);
+          }
           function upsert(sid, patch) {
-            var s = { sessionId: sid, phase: 'running' };
+            var s = { sessionId: sid, phase: 'running', title: 'e2e 会话标题' };
             for (var k in patch) s[k] = patch[k];
             feed(sid, { kind: 'deltas', deltas: [{ op: 'session.upserted', session: s }] });
           }
@@ -78,11 +81,38 @@ enum TaskTestHarness {
           function taskUpsert(id, status, phase) {
             feed('conversation/' + id, { kind: 'deltas', deltas: [{ op: 'task.upserted', task: {
               address: { workspacePath: '/tmp/e2e', taskId: id },
-              meta: { taskId: id, traceId: 'trace-' + id, title: 'e2e', workspacePath: '/tmp/e2e', createdAt: 1, updatedAt: Date.now(), mode: 'default' },
+              // 超长标题用来验证 24 字截断（原串 25 字，期望截成 24 字 + 省略号）
+              meta: { taskId: id, traceId: 'trace-' + id, title: 'e2e 超长会话标题用于验证截断逻辑是否真的生效了', workspacePath: '/tmp/e2e', createdAt: 1, updatedAt: Date.now(), mode: 'default' },
               membership: { pinned: false, archived: false, active: true },
               sourceAvailability: 'online',
               liveStatus: status,
               activity: { phase: phase || status, lastActivityAt: Date.now(), hasBackgroundWork: false }
+            } }] });
+          }
+
+          // 任务列表上带确权信号的真实形态：确权可能随 task 一起下发
+          function pendingTask(id, kind, title) {
+            feed('conversation/' + id, { kind: 'deltas', deltas: [{ op: 'task.upserted', task: {
+              address: { workspacePath: '/tmp/e2e', taskId: id },
+              meta: { taskId: id, traceId: 'trace-' + id, title: title, workspacePath: '/tmp/e2e', createdAt: 1, updatedAt: Date.now(), mode: 'default',
+                      pendingInteraction: { interactionId: 'i-' + id, kind: kind } },
+              membership: { pinned: false, archived: false, active: true },
+              sourceAvailability: 'online',
+              liveStatus: 'running',
+              activity: { phase: 'running', lastActivityAt: Date.now(), hasBackgroundWork: false,
+                          pendingInteractions: kind === 'userInput' ? { userInputCount: 1 } : { permissionCount: 1 } }
+            } }] });
+          }
+          // 重连重放：补一条 updatedAt 明显更旧的 running 帧，验证会被单调守卫丢弃
+          function replayOldRunning(id) {
+            feed('conversation/' + id, { kind: 'deltas', deltas: [{ op: 'task.upserted', task: {
+              address: { workspacePath: '/tmp/e2e', taskId: id },
+              meta: { taskId: id, traceId: 'trace-' + id, title: 'e2e 重放旧帧', workspacePath: '/tmp/e2e', createdAt: 1, updatedAt: Date.now() - 60000, mode: 'default',
+                      pendingInteraction: { interactionId: 'i-old', kind: 'permission' } },
+              membership: { pinned: false, archived: false, active: true },
+              sourceAvailability: 'online',
+              liveStatus: 'running',
+              activity: { phase: 'running', lastActivityAt: Date.now() - 60000, hasBackgroundWork: false }
             } }] });
           }
 
@@ -108,6 +138,20 @@ enum TaskTestHarness {
             taskUpsert('task_e2e_int', 'completed', 'completedInterrupted');
             post({ step: 'fed-task-int' });
 
+            // 任务索引上的真实确权载体：meta.pendingInteraction（页面从 session 派生）
+            pendingTask('task_e2e_ask', 'userInput', 'e2e 等待回答会话');
+            post({ step: 'fed-task-ask' });
+
+            // 插件安装授权应归入「需要授权」
+            pendingTask('task_e2e_install', 'pluginInstall', 'e2e 插件安装会话');
+            post({ step: 'fed-task-install' });
+
+            // 重连重放：已完成后再来一条更旧的 running 帧，不得改回运行中/等待确权
+            taskUpsert('task_e2e_replay', 'running');
+            taskUpsert('task_e2e_replay', 'completed');
+            replayOldRunning('task_e2e_replay');
+            post({ step: 'fed-task-replay' });
+
             // 会话视图路径（session.upserted + 确权行）
             upsert('sess_e2e_done', { phase: 'running' });
             upsert('sess_e2e_done', { phase: 'completedSuccess' });
@@ -118,6 +162,21 @@ enum TaskTestHarness {
             upsert('sess_e2e_perm', { phase: 'running' });
             upsert('sess_e2e_perm', { phase: 'completedSuccess' });
             post({ step: 'fed-sess-perm' });
+
+            // 会话视图快照：确权信号是 pendingInteractions 数组，标题在 meta.title
+            feed('sess_e2e_snap', { kind: 'snapshot', snapshot: {
+              sessionId: 'sess_e2e_snap', meta: { title: 'e2e 快照会话标题' },
+              control: { phase: 'running' },
+              pendingInteractions: [{ interactionId: 'i2', payload: { kind: 'permission' } }]
+            } });
+            post({ step: 'fed-sess-snap' });
+
+            // 任务列表视图：sessions-index 上的确权（没有 conversation 话题，watched 不含该会话）
+            feedTopic('sessions-index//tmp/e2e', { kind: 'deltas', deltas: [{ op: 'session.upserted', session: {
+              sessionId: 'sess_e2e_idx', phase: 'running', title: 'e2e 索引确权会话',
+              pendingInteractionSummary: { userInputCount: 1 }
+            } }] });
+            post({ step: 'fed-sess-index' });
 
             post({ step: 'done', active: window.__zcTaskProto.isActive() });
           }
