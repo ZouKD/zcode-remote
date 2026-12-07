@@ -5,6 +5,16 @@
         <title>ZCode Remote 更新记录</title>
         <language>zh</language>
         <item>
+            <title>版本 1.15.0</title>
+            <pubDate>Mon, 07 Dec 2026 09:35:00 +0800</pubDate>
+            <sparkle:version>15</sparkle:version>
+            <sparkle:shortVersionString>1.15.0</sparkle:shortVersionString>
+            <description><![CDATA[<p>任务提醒能分清结果了：此前只判断「任务结束」，等待你确认权限时也会弹「任务已结束」，点进去才发现还在等操作。</p><p>现在直接解析远程页的中继协议取真实状态，分别提示「任务已结束」「任务执行失败」「任务异常中断」「等待你确认」「等待你回答」，点通知就知道该不该回去处理。</p><p>协议解析不出时（远程页改版等）自动回落到原来的流量判断，不影响可用性。</p>]]></description>
+            <enclosure url="https://github.com/ZouKD/zcode-remote/releases/download/v1.15.0/ZCodeRemote-v1.15.0-mac.dmg"
+                length="2971962" type="application/octet-stream" sparkle:edSignature="FJ1mKVRWBgNL+U3+iWER9CrJN9isX9h4Ajyjb+W/wiwx88l0Mo1EJ+eJAD7DcMAp8A17WtRmYYY5CrIUvtKCDA==" />
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+        </item>
+        <item>
             <title>版本 1.14.0</title>
             <pubDate>Sun, 06 Dec 2026 18:06:52 +0800</pubDate>
             <sparkle:version>14</sparkle:version>
