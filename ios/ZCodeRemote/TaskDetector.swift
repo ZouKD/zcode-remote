@@ -5,13 +5,23 @@ import SwiftUI
 
 /// 注入远程页（zcode.z.ai/remote）的脚本：任务结束检测 + 下拉刷新防误触探测 + 输入法回车防误发。
 ///
-/// 任务结束检测原理：relay 传输是多层二进制协议，无法可靠解析；但任务流式执行时页面
-/// WebSocket 的字节流量持续处于高位，结束后回落到只剩心跳（约 10s 一次、几十字节）。
-/// 本脚本包一层 window.WebSocket 统计流量，「持续高位 → 回落且页面不可见」即判定
-/// 任务结束，postMessage 通知 native。对协议升级、界面改版免疫。
-/// 异常中断：进入「有任务」后连接断开（3s 内无自动重连），上报 {interrupted:true}——
-/// 正常收尾不会有 close，执行中掉线即异常；native 据此发「任务中断」而非「已结束」。
-/// payload 区分：{watchedMs:N}=正常结束；{interrupted:true}=执行中断连，任务状态未知。
+/// 任务状态判定：协议优先、流量兜底。
+///
+/// 协议判定（主路径）：页面收到的 relay 消息是 UTF-8 JSON，{type:"data"} 的
+/// zcode_type="rpc-frame" 帧带 dataBase64，拼装后是 vscode IPC 帧（tag+varint），
+/// 其帧体是话题帧 {topic:"conversation/<sessionId>", frame:{payload}}。会话流里
+/// session.upserted 的 session.phase 取值 running/prewarming（执行中）、
+/// completedSuccess/completedInterrupted（完成）、error（失败）；pendingInteraction(s)
+/// 非空表示等待用户确权（permission）或输入（userInput）。判定口径与页面自身的
+/// 通知逻辑一致，能区分完成、失败、中断、待确权、待输入。
+///
+/// 流量兜底（备份）：协议解不出（改版/非会话帧）时，按 WebSocket 字节流量
+/// 「持续高位 → 回落且页面不可见」判结束。协议一旦生效，流量判定自动让位——
+/// 等待确权时流量同样安静，流量判定会把「等确认」误报成「已完成」。
+///
+/// 断连：进入有任务后连接断开（3s 内无自动重连）仍按流量兜底上报中断。
+/// 通知 payload：{outcome:"completed"|"failed"|"interrupted"|"needsPermission"|"needsInput"}；
+/// 旧流量通道的 {watchedMs:N} / {interrupted:true} 保持兼容。
 ///
 /// 下拉刷新探测：远程页是「外层不滚、聊天记录是内层滚动容器」的布局，UIRefreshControl
 /// 只看主 scrollView 位置，内层滚动一律被误判成下拉刷新。脚本在 touchstart 时探测
@@ -40,6 +50,245 @@ enum TaskDetector {
           }
           var OrigWS = window.WebSocket;
           if (!OrigWS) return 'no-ws';
+          // 协议判定块是三端共享的同一份文本，平台差异只在这里：苹果端走 WKScriptMessageHandler
+          function postTask(obj) {
+            try { bridge.postMessage(JSON.stringify(obj)); } catch (e) {}
+          }
+
+        // —— relay 协议判定（与流量兜底互补）——
+        var __zcProto = (function () {
+          var TERMINAL = { completedSuccess: 'completed', completedInterrupted: 'interrupted', error: 'failed' };
+          var sessions = {};
+          var watched = {};
+          var rpcAsm = {};
+          var active = false;      // 一旦解出会话状态，流量兜底让位
+          var stats = { msgs: 0, task: 0, sess: 0 };   // 本机调试计数：收到的消息数与两类状态事件数
+
+          function b64Bytes(b64) {
+            var bin = atob(b64);
+            var bytes = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            return bytes;
+          }
+          function decodeText(b64) {
+            return new TextDecoder().decode(b64Bytes(b64));
+          }
+          function ipcVarint(b, st) {
+            var v = 0, shift = 0;
+            for (;;) {
+              var byte = b[st.i]; st.i += 1;
+              v |= (byte & 0x7f) << shift;
+              if (!(byte & 0x80)) return v;
+              shift += 7;
+            }
+          }
+          function ipcRead(b, st, depth) {
+            if (depth > 4 || st.i >= b.length) return undefined;
+            var tag = b[st.i]; st.i += 1;
+            if (tag === 0) return undefined;
+            if (tag === 1) {
+              var n = ipcVarint(b, st);
+              var s = new TextDecoder().decode(b.subarray(st.i, st.i + n));
+              st.i += n; return s;
+            }
+            if (tag === 2 || tag === 3) { var m = ipcVarint(b, st); st.i += m; return null; }
+            if (tag === 4) {
+              var c = ipcVarint(b, st), arr = [];
+              for (var j = 0; j < c; j++) arr.push(ipcRead(b, st, depth + 1));
+              return arr;
+            }
+            if (tag === 5) {
+              var k = ipcVarint(b, st);
+              var js = new TextDecoder().decode(b.subarray(st.i, st.i + k));
+              st.i += k;
+              try { return JSON.parse(js); } catch (e) { return null; }
+            }
+            if (tag === 6) return ipcVarint(b, st);
+            return undefined;
+          }
+          function parseIpc(bytes) {
+            var st = { i: 0 };
+            try {
+              ipcRead(bytes, st, 0);        // 帧头 [type, requestId]
+              return ipcRead(bytes, st, 0); // 帧体
+            } catch (e) { return null; }
+          }
+
+          function pendingOf(s) {
+            var pi = s.pendingInteraction;
+            if (pi && (pi.kind === 'permission' || pi.kind === 'userInput')) return pi.kind;
+            var arr = s.pendingInteractions;
+            if (arr && arr.length) {
+              var hasUI = false, hasPerm = false;
+              for (var i = 0; i < arr.length; i++) {
+                if (arr[i] && arr[i].kind === 'userInput') hasUI = true;
+                if (arr[i] && arr[i].kind === 'permission') hasPerm = true;
+              }
+              if (hasUI) return 'userInput';
+              if (hasPerm) return 'permission';
+            }
+            var summ = s.pendingInteractionSummary;
+            if (summ) {
+              if (summ.userInputCount) return 'userInput';
+              if (summ.permissionCount) return 'permission';
+            }
+            return null;
+          }
+          function stateOf(sid) {
+            if (!sessions[sid]) sessions[sid] = { armed: false, pending: null, phase: null };
+            return sessions[sid];
+          }
+          function emit(ev) {
+            active = true;
+            // 用户正盯着页面就不打扰，与流量兜底口径一致
+            if (!document.hidden) return;
+            postTask(ev);
+          }
+          function onSession(s) {
+            if (!s || !s.sessionId || !watched[s.sessionId]) return;
+
+            var st = stateOf(s.sessionId);
+            var pending = pendingOf(s);
+            var phase = s.phase;
+            if (pending !== st.pending) {
+              if (pending) emit({ outcome: pending === 'userInput' ? 'needsInput' : 'needsPermission' });
+              st.pending = pending;
+            }
+            if (phase === 'running' || phase === 'prewarming') {
+              st.armed = true;
+            } else if (TERMINAL[phase]) {
+              if (st.armed && !pending) emit({ outcome: TERMINAL[phase] });
+              st.armed = false;
+            }
+            st.phase = phase;
+          }
+          function firstWatched() {
+            for (var k in watched) return k;
+            return null;
+          }
+          // 任务列表索引（tasks-index）：task.liveStatus 是产品级状态
+          // （idle/running/waiting/completed/error），页面停在任务列表时也能收到
+          function onTask(t) {
+            if (!t || !t.address || !t.address.taskId) return;
+            var st = stateOf(t.address.taskId);
+            var status = t.liveStatus;
+            var phase = t.activity && t.activity.phase;
+            if (status === 'running' || phase === 'running' || phase === 'prewarming') {
+              st.armed = true;
+              st.pending = null;
+            } else if (status === 'waiting') {
+              st.armed = true;
+              if (st.pending !== 'waiting') {
+                st.pending = 'waiting';
+                emit({ outcome: 'needsPermission' });
+              }
+            } else if (status === 'completed' || status === 'error') {
+              var outcome = status === 'error' ? 'failed'
+                : (phase === 'completedInterrupted' ? 'interrupted' : 'completed');
+              if (st.armed && !st.pending) emit({ outcome: outcome });
+              st.armed = false;
+              st.pending = null;
+            }
+            st.phase = status || phase;
+          }
+          function onRow(row) {
+            var kind = row && row.kind;
+            if (kind !== 'permission' && kind !== 'userInput') return;
+            var sid = row.sessionId || firstWatched();
+            if (!sid) return;
+            var st = stateOf(sid);
+            if (st.pending !== kind) {
+              st.pending = kind;
+              emit({ outcome: kind === 'userInput' ? 'needsInput' : 'needsPermission' });
+            }
+          }
+          function handleInner(o) {
+            if (!o || typeof o !== 'object') return;
+            if (typeof o.topic === 'string' && o.topic.indexOf('conversation/') === 0) {
+              var sid = o.topic.slice(13);
+              watched[sid] = true;
+              stateOf(sid);
+              stats.topic += 1;
+              if (o.frame) handleInner(o.frame);
+              if (o.payload) handleInner(o.payload);
+              return;
+            }
+            if (o.kind === 'snapshot') {
+              var list = (o.snapshot && o.snapshot.sessions) || [];
+              for (var i = 0; i < list.length; i++) {
+                var st = stateOf(list[i].sessionId);
+                st.phase = list[i].phase;
+                st.pending = pendingOf(list[i]);
+                // 快照里正在跑的会话要置 armed：打开页面时任务在跑，结束后仍需提醒
+                st.armed = list[i].phase === 'running' || list[i].phase === 'prewarming';
+              }
+              return;
+            }
+            if (o.kind === 'deltas') {
+              var ds = o.deltas || [];
+              for (var j = 0; j < ds.length; j++) {
+                var d = ds[j];
+                if (!d) continue;
+                if (d.op === 'session.upserted') { stats.sess += 1; onSession(d.session); }
+                else if (d.op === 'task.upserted' && d.task) { stats.task += 1; onTask(d.task); }
+                else if ((d.op === 'row.appended' || d.op === 'row.upserted') && d.row) onRow(d.row);
+              }
+              return;
+            }
+            if (o.payload) handleInner(o.payload);
+          }
+          function feed(data) {
+            stats.msgs += 1;
+            var txt;
+            if (typeof data === 'string') txt = data;
+            else if (data && data.byteLength !== undefined) {
+              try { txt = new TextDecoder().decode(data); } catch (e) { return; }
+            } else return;
+            if (txt.length > 2 * 1024 * 1024) return;   // 大帧（附件等）与任务状态无关
+            var m;
+            try { m = JSON.parse(txt); } catch (e) { return; }
+            if (m.type !== 'data' || !m.payload) return;
+            var p = m.payload;
+            if (p.zcode_type === 'rpc-frame') {
+              var key = p.messageSeq, a = rpcAsm[key];
+              if (!a) {
+                if (Object.keys(rpcAsm).length > 200) rpcAsm = {};
+                a = rpcAsm[key] = { n: p.fragmentCount, parts: new Array(p.fragmentCount), got: 0 };
+              }
+              if (a.parts[p.fragmentIndex] === undefined) {
+                a.parts[p.fragmentIndex] = p.dataBase64;
+                a.got++;
+              }
+              if (a.got < a.n) return;
+              delete rpcAsm[key];
+              try {
+                var bytes = b64Bytes(a.parts.join(''));
+                // 帧首字节 4 = IPC 帧（含控制消息，body 可能为空）；其他按纯 JSON 兜底
+                if (bytes.length && bytes[0] === 4) {
+                  var inner = parseIpc(bytes);
+                  if (inner) { handleInner(inner); return; }
+                }
+                try { handleInner(JSON.parse(decodeText(a.parts.join('')))); } catch (e2) {}
+              } catch (e3) {}
+            }
+            if (p.topic && p.dataBase64) {
+              try { handleInner(JSON.parse(decodeText(p.dataBase64))); } catch (e) {}
+            }
+          }
+          return {
+            feed: feed,
+            isActive: function () { return active; },
+            // 只读快照：本机调试用，观察真实帧是否被解析
+            inspect: function () {
+              var out = { active: active, stats: stats, watched: [], sessions: {} };
+              for (var k in watched) out.watched.push(k);
+              for (var s in sessions) out.sessions[s] = { phase: sessions[s].phase, armed: sessions[s].armed, pending: sessions[s].pending };
+              return out;
+            }
+          };
+        })();
+          // 调试入口：本机端到端验证用，不改变判定行为
+          window.__zcTaskProto = __zcProto;
 
           // —— 阈值：每秒收包字节数判定 ——
           var TICK_MS = 1000;        // 统计窗口
@@ -91,6 +340,9 @@ enum TaskDetector {
                 if (!quietSince) quietSince = now;
                 if (now - quietSince >= QUIET_MS && openSockets > 0) {
                   resolved = true;
+                  // 协议已能判定真实状态时，流量回落不再当作「结束」：
+                  // 等待确权/输入时流量同样安静，流量判定会把「等确认」误报成「已完成」
+                  if (__zcProto.isActive()) { reset(); return; }
                   // 页面不可见（用户没在盯）才提醒；否则视为用户亲眼看到结束
                   if (document.hidden) {
                     try {
@@ -120,6 +372,7 @@ enum TaskDetector {
                   if (!armed || resolved || openSockets > 0) return;
                   var interrupted = Date.now() - lastHighAt < QUIET_MS;
                   resolved = true;
+                  if (__zcProto.isActive()) { reset(); return; }   // 协议通道自己会给出结论
                   if (document.hidden) {
                     try {
                       bridge.postMessage(JSON.stringify(
@@ -133,7 +386,10 @@ enum TaskDetector {
               }
             });
             ws.addEventListener('error', function () {});
-            ws.addEventListener('message', function (ev) { bytesInWindow += sizeOf(ev.data); });
+            ws.addEventListener('message', function (ev) {
+              bytesInWindow += sizeOf(ev.data);
+              __zcProto.feed(ev.data);
+            });
             return ws;
           }
           ZcWebSocket.prototype = OrigWS.prototype;
@@ -205,13 +461,13 @@ enum TaskDone {
     }
 
     /// 检测脚本上报：任务结束（interrupted=执行中连接断开，任务状态未知）。用户在场时视为亲眼看到，不打扰。
-    static func handleFinished(instanceID: UUID, interrupted: Bool = false) {
+    static func handleFinished(instanceID: UUID, interrupted: Bool = false, outcome: String? = nil) {
         guard !userWatching else { return }
         let store = InstanceStore.shared
         guard store.instance(instanceID) != nil else { return }
         store.markDone(instanceID)
         syncBadge()
-        postNotification(instanceID: instanceID, interrupted: interrupted)
+        postNotification(instanceID: instanceID, interrupted: interrupted, outcome: outcome)
     }
 
     /// 用户打开该实例：消化红点与提醒。
@@ -229,15 +485,30 @@ enum TaskDone {
             .setBadgeCount(InstanceStore.shared.unreadDoneCount)
     }
 
-    private static func postNotification(instanceID: UUID, interrupted: Bool) {
+    private static func postNotification(instanceID: UUID, interrupted: Bool, outcome: String?) {
         guard let instance = InstanceStore.shared.instance(instanceID) else { return }
         let content = UNMutableNotificationContent()
-        if interrupted {
+        switch outcome {
+        case "failed":
+            content.title = "ZCode 任务执行失败"
+            content.body = "「\(instance.name)」的任务未能完成，点击查看详情"
+        case "needsPermission":
+            content.title = "ZCode 等待你确认"
+            content.body = "「\(instance.name)」的任务需要授权才能继续，点击处理"
+        case "needsInput":
+            content.title = "ZCode 等待你回答"
+            content.body = "「\(instance.name)」的任务在等你选择或补充信息，点击处理"
+        case "interrupted":
             content.title = "ZCode 任务异常中断"
             content.body = "「\(instance.name)」执行中与电脑的连接断开，任务状态请打开确认"
-        } else {
-            content.title = "ZCode 任务已结束"
-            content.body = "「\(instance.name)」的任务执行完毕，打开查看"
+        default:
+            if interrupted {
+                content.title = "ZCode 任务异常中断"
+                content.body = "「\(instance.name)」执行中与电脑的连接断开，任务状态请打开确认"
+            } else {
+                content.title = "ZCode 任务已结束"
+                content.body = "「\(instance.name)」的任务执行完毕，打开查看"
+            }
         }
         content.sound = .default
         let request = UNNotificationRequest(identifier: instanceID.uuidString, content: content, trigger: nil)

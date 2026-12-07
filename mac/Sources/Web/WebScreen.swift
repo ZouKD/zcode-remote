@@ -193,6 +193,21 @@ private struct WebView: NSViewRepresentable {
         )
         config.userContentController.add(context.coordinator, name: TaskDetector.messageHandlerName)
         config.userContentController.add(context.coordinator, name: TaskDetector.pullGateHandlerName)
+        // 协议帧采样（调试用，仅 -ZCODE_FRAME_SAMPLE 启动参数开启）：必须在 TaskDetector 之后注入，
+        // 它要叠加包装 WebSocket 才能看到页面收到的 relay 消息
+        if FrameSampler.isEnabled {
+            config.userContentController.addUserScript(
+                WKUserScript(source: FrameSampler.source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+            )
+            config.userContentController.add(context.coordinator, name: FrameSampler.handlerName)
+        }
+        // 注入检测端到端验证器（调试用，仅 -ZCODE_TASK_TEST 开启）：依赖 TaskDetector 暴露的 __zcTaskProto
+        if TaskTestHarness.isEnabled {
+            config.userContentController.addUserScript(
+                WKUserScript(source: TaskTestHarness.source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+            )
+            config.userContentController.add(context.coordinator, name: TaskTestHarness.handlerName)
+        }
         // 只读探针：取网页顶栏底色，用来把标题栏染成同色（不改动页面任何样式）
         config.userContentController.addUserScript(
             WKUserScript(source: PageBackgroundProbe.source, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
@@ -244,17 +259,28 @@ private struct WebView: NSViewRepresentable {
                                    didReceive message: WKScriptMessage) {
             switch message.name {
             case TaskDetector.messageHandlerName:
-                // payload: {"watchedMs":N}=正常结束；{"interrupted":true}=执行中断连
+                // payload: {outcome:"completed"|"failed"|"interrupted"|"needsPermission"|"needsInput"}
+                // 为协议判定结果；旧版流量通道为 {"watchedMs":N} / {"interrupted":true}
                 var interrupted = false
+                var outcome: String?
                 if let data = (message.body as? String)?.data(using: .utf8),
                    let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     interrupted = obj["interrupted"] as? Bool ?? false
+                    if let o = obj["outcome"] as? String, !o.isEmpty { outcome = o }
                 }
-                TaskDone.handleFinished(instanceID: parent.instance.id, interrupted: interrupted)
+                TaskDone.handleFinished(instanceID: parent.instance.id, interrupted: interrupted, outcome: outcome)
             case TaskDetector.pullGateHandlerName:
                 // 下拉刷新探测上报：mac 无 refreshControl 可摘，收到即丢弃。
                 // handler 本身保留——脚本探测段按契约逐字节不动，桥协议保持完整。
                 break
+            case FrameSampler.handlerName:
+                if let batch = message.body as? String {
+                    FrameSampler.append(batch)
+                }
+            case TaskTestHarness.handlerName:
+                if let line = message.body as? String {
+                    TaskTestHarness.append(file: "task-test.jsonl", line: line)
+                }
             case PageBackgroundProbe.handlerName:
                 // 网页顶栏底色上报：把标题栏染成同色，红绿灯那条带与页面连成一片
                 if let payload = message.body as? [String: Any],
