@@ -28,21 +28,7 @@ data class QuotaPlanView(
     val name: String?,
     val expire: String?,
     val items: List<QuotaItemView>,
-) {
-    val total: Double? get() = items.map { it.total }.sumOrNull()
-    val used: Double? get() = items.map { it.used }.sumOrNull()
-    val percentUsed: Double?
-        get() = run {
-            val t = total
-            val u = used
-            if (t != null && u != null && t > 0) (u / t * 100.0).coerceIn(0.0, 100.0) else null
-        }
-}
-
-private fun List<Double?>.sumOrNull(): Double? {
-    val vals = filterNotNull()
-    return if (vals.isEmpty()) null else vals.sum()
-}
+)
 
 /** 一次刷新得到的账号额度全貌。 */
 data class QuotaOverview(
@@ -163,7 +149,7 @@ object QuotaClient {
     /** 刷新一个账号；失败抛 Exception（消息已面向用户）。 */
     fun refresh(account: LlmAccount): QuotaOverview {
         val errors = mutableListOf<String>()
-        val keys = listOf(account.teamKey, account.apiKey).filterNotNull().distinct()
+        val keys = listOfNotNull(account.apiKey)
         for (key in keys) {
             try {
                 return monitor(account, key)
@@ -189,7 +175,7 @@ object QuotaClient {
 
     private fun monitor(account: LlmAccount, key: String): QuotaOverview {
         val team = account.teamOrg?.takeIf { it.isNotEmpty() }?.let { org ->
-            TeamHeaders(org, account.teamProj.orEmpty(), account.teamKey)
+            TeamHeaders(org, account.teamProj.orEmpty())
         }
         var lastErr: String? = null
         var noPlan = false
@@ -214,6 +200,10 @@ object QuotaClient {
                 } else {
                     lastErr = lastErr ?: "bigmodel 业务错误 ${resp.optInt("code")}: $msg"
                 }
+            } catch (e: QuotaException) {
+                // 凭证无效换域名也没用，直接抛；其余（5xx、响应异常）继续试下一个域名
+                if (e.isAuth) throw e
+                lastErr = lastErr ?: e.message ?: "查询失败"
             } catch (e: IOException) {
                 lastErr = lastErr ?: "网络错误：${e.message ?: "连接失败"}"
             }
@@ -226,7 +216,7 @@ object QuotaClient {
         )
     }
 
-    private class TeamHeaders(val org: String, val proj: String, val seatKey: String?)
+    private class TeamHeaders(val org: String, val proj: String)
 
     private fun teamHeaders(team: TeamHeaders?): List<Pair<String, String>> {
         if (team == null) return emptyList()
@@ -398,13 +388,9 @@ object QuotaClient {
         fun group(name: String): String? {
             val arr = data.optJSONArray(name) ?: return null
             var available = 0
-            var nextExpire: String? = null
             for (i in 0 until arr.length()) {
                 val r = arr.optJSONObject(i) ?: continue
-                if (!r.optBoolean("available", false)) continue
-                available++
-                val e = r.optString("expireTime").takeIf { it.isNotEmpty() }
-                if (e != null && (nextExpire == null || e < nextExpire)) nextExpire = e
+                if (r.optBoolean("available", false)) available++
             }
             return if (available > 0) "${available}/${arr.length()} 张" else null
         }
@@ -417,7 +403,7 @@ object QuotaClient {
 
     // ---------- 通用工具 ----------
 
-    private class QuotaException(message: String) : Exception(message)
+    private class QuotaException(message: String, val isAuth: Boolean = false) : Exception(message)
 
     private fun httpGet(url: String, token: String, extraHeaders: List<Pair<String, String>>): JSONObject {
         var lastErr: Exception? = null
@@ -437,7 +423,7 @@ object QuotaClient {
                     Thread.sleep(2000)
                     return@repeat
                 }
-                if (code == 401 || code == 403) throw QuotaException("凭证无效（HTTP $code）")
+                if (code == 401 || code == 403) throw QuotaException("凭证无效（HTTP $code）", isAuth = true)
                 if (code < 200 || code >= 300) {
                     throw QuotaException("HTTP $code ${errorMessage(body)}")
                 }

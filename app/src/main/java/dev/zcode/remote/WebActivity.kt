@@ -185,7 +185,7 @@ class WebActivity : Activity() {
             }
 
             override fun onPageFinished(view: WebView, url: String) {
-                binding.pull.setRefreshing(false)
+                binding.pull.finishRefresh()
                 // 兜底：脚本内幂等，重复注入无害
                 view.evaluateJavascript(DetectorJs.source, null)
             }
@@ -209,7 +209,7 @@ class WebActivity : Activity() {
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                 // 安全策略：一律不放行证书错误
                 handler.cancel()
-                binding.pull.setRefreshing(false)
+                binding.pull.finishRefresh()
                 showError(getString(R.string.error_ssl))
             }
 
@@ -217,7 +217,7 @@ class WebActivity : Activity() {
                 view: WebView, request: WebResourceRequest, error: WebResourceError
             ) {
                 if (request.isForMainFrame) {
-                    binding.pull.setRefreshing(false)
+                    binding.pull.finishRefresh()
                     showError(getString(R.string.error_network))
                 }
             }
@@ -226,7 +226,7 @@ class WebActivity : Activity() {
                 view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse
             ) {
                 if (request.isForMainFrame) {
-                    binding.pull.setRefreshing(false)
+                    binding.pull.finishRefresh()
                     showError(getString(R.string.error_http, errorResponse.statusCode))
                 }
             }

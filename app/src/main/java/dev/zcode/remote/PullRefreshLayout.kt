@@ -22,7 +22,7 @@ import kotlin.math.abs
  * （style=Widget.Material.ProgressBar，layout_gravity=top|center_horizontal），
  * 代码里 [setup] 绑定后即可用。内容滚到顶、且触点不在可上滚的内层容器
  * （由注入脚本 touchstart 探测、[onInnerScrollProbe] 回报）时下拉才出现指示器，
- * 松手超过阈值触发回调；加载方完成后调 [setRefreshing](false) 收起。
+ * 松手超过阈值触发回调；加载方完成后调 [finishRefresh] 收起。
  */
 class PullRefreshLayout @JvmOverloads constructor(
     context: Context,
@@ -69,10 +69,6 @@ class PullRefreshLayout @JvmOverloads constructor(
         this.spinner = spinner
         this.onRefresh = onRefresh
         applyOffset()
-    }
-
-    fun setRefreshing(active: Boolean) {
-        if (active) beginRefresh() else finishRefresh()
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -151,7 +147,7 @@ class PullRefreshLayout @JvmOverloads constructor(
         onRefresh?.invoke()
     }
 
-    private fun finishRefresh() {
+    fun finishRefresh() {
         removeCallbacks(refreshTimeout)
         if (!refreshing && offset <= 0f) return
         refreshing = false

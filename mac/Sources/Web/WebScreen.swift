@@ -349,7 +349,7 @@ private struct WebView: NSViewRepresentable {
             if ns.domain == NSURLErrorDomain {
                 switch ns.code {
                 case NSURLErrorNotConnectedToInternet:
-                    return "网络连接失败。请检查手机网络，并确认电脑端 ZCode 正在运行、远程访问已开启。"
+                    return "网络连接失败。请检查本机网络，并确认电脑端 ZCode 正在运行、远程访问已开启。"
                 case NSURLErrorTimedOut:
                     return "连接超时。请确认电脑端 ZCode 正在运行。"
                 default:

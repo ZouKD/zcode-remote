@@ -108,7 +108,6 @@ object InstanceStore {
 fun webViewProfileName(instanceId: String) = "inst" + instanceId.replace("-", "")
 
 object Urls {
-    private val trailingJunk = Regex("[\\s\"'<>),.;。」』）】]+")
     /** 清洗粘贴内容：去空白/控制字符/首尾杂字符，仅接受 https，返回规范化的完整 URL 或 null。 */
     fun sanitize(raw: String): String? {
         val s = raw.replace(Regex("[\\s\\u0000-\\u001F\\u007F]+"), "")

@@ -31,21 +31,6 @@ struct QuotaPlanView: Codable, Equatable {
     var name: String?
     var expire: String?
     var items: [QuotaItemView]
-
-    var total: Double? {
-        let vals = items.compactMap(\.total)
-        return vals.isEmpty ? nil : vals.reduce(0, +)
-    }
-
-    var used: Double? {
-        let vals = items.compactMap(\.used)
-        return vals.isEmpty ? nil : vals.reduce(0, +)
-    }
-
-    var percentUsed: Double? {
-        guard let t = total, let u = used, t > 0 else { return nil }
-        return min(max(u / t * 100, 0), 100)
-    }
 }
 
 /// 一次刷新得到的账号额度全貌。
@@ -57,9 +42,9 @@ struct QuotaOverview: Codable, Equatable {
     var refreshedAt: Date
     var resetCards: String?
 
-    /// 卡片头部展示用的主槽位：套餐等级最高者优先。
+    /// 卡片头部展示用的主槽位：套餐等级最高者优先，同分取第一个。
     var primaryPlan: QuotaPlanView? {
-        plans.max { QuotaClient.tierRank($0.tier) < QuotaClient.tierRank($1.tier) }
+        QuotaClient.topByTier(plans) { $0.tier }
     }
 }
 
@@ -88,10 +73,6 @@ final class QuotaAccountStore: ObservableObject {
         if let data = try? JSONEncoder().encode(accounts) {
             try? data.write(to: url, options: .atomic)
         }
-    }
-
-    func account(_ id: UUID) -> LlmAccount? {
-        accounts.first { $0.id == id }
     }
 
     @discardableResult

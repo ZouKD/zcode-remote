@@ -271,6 +271,8 @@ class MainActivity : Activity() {
             .setMessage(getString(R.string.delete_confirm_msg, instance.name))
             .setPositiveButton(R.string.menu_delete) { _, _ ->
                 InstanceStore.remove(this, instance.id)
+                // 删掉最后一个 topic 时要停掉监听服务，否则要等下次 onResume 才收
+                TaskListenService.ensure(this)
                 reload()
             }
             .setNegativeButton(R.string.cancel, null)

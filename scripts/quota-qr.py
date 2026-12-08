@@ -135,9 +135,7 @@ def build_accounts() -> list[dict]:
         if not keys and not jwt:
             return
         team_cfg = teams.get(name) or (teams.get(ident) if ident else None) or {}
-        entry = {"n": name, "k": keys[0]}
-        if jwt and not keys:
-            entry = {"n": name, "jwt": jwt}
+        entry = {"n": name, "k": keys[0]} if keys else {"n": name, "jwt": jwt}
         org = team_cfg.get("organization_id")
         proj = team_cfg.get("project_id")
         if org:

@@ -14,7 +14,6 @@ data class LlmAccount(
     var name: String,
     var apiKey: String? = null,
     var jwt: String? = null,
-    var teamKey: String? = null,
     var teamOrg: String? = null,
     var teamProj: String? = null,
     var overviewJson: String? = null,
@@ -38,7 +37,6 @@ object QuotaAccountStore {
                     name = o.getString("name"),
                     apiKey = o.optString("apiKey").takeIf { it.isNotEmpty() },
                     jwt = o.optString("jwt").takeIf { it.isNotEmpty() },
-                    teamKey = o.optString("teamKey").takeIf { it.isNotEmpty() },
                     teamOrg = o.optString("teamOrg").takeIf { it.isNotEmpty() },
                     teamProj = o.optString("teamProj").takeIf { it.isNotEmpty() },
                     overviewJson = o.optString("overviewJson").takeIf { it.isNotEmpty() },
@@ -59,7 +57,6 @@ object QuotaAccountStore {
                     .also { o ->
                         if (!a.apiKey.isNullOrEmpty()) o.put("apiKey", a.apiKey)
                         if (!a.jwt.isNullOrEmpty()) o.put("jwt", a.jwt)
-                        if (!a.teamKey.isNullOrEmpty()) o.put("teamKey", a.teamKey)
                         if (!a.teamOrg.isNullOrEmpty()) o.put("teamOrg", a.teamOrg)
                         if (!a.teamProj.isNullOrEmpty()) o.put("teamProj", a.teamProj)
                         if (!a.overviewJson.isNullOrEmpty()) o.put("overviewJson", a.overviewJson)
@@ -124,7 +121,6 @@ object QuotaImport {
                     name = name.ifEmpty { "账号 ${out.size + 1}" },
                     apiKey = key.takeIf { it.isNotEmpty() },
                     jwt = jwt.takeIf { it.isNotEmpty() },
-                    teamKey = null,
                     teamOrg = team?.optString("org")?.takeIf { it.isNotEmpty() },
                     teamProj = team?.optString("proj")?.takeIf { it.isNotEmpty() },
                 )

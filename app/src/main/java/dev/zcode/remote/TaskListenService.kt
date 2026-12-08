@@ -83,9 +83,12 @@ class TaskListenService : Service() {
 
     /** 按当前实例表对齐监听线程：新增 topic 起线程，删掉的不留。 */
     private fun syncWatchers() {
-        val wanted = InstanceStore.load(this)
-            .mapNotNull { inst -> inst.ntfyTopic?.let { it to inst.id } }
-            .toMap()
+        // 两个实例误填同一 topic：只跟先注册的那个，避免双份通知
+        val wanted = LinkedHashMap<String, String>()
+        InstanceStore.load(this).forEach { inst ->
+            val topic = inst.ntfyTopic ?: return@forEach
+            if (!wanted.containsKey(topic)) wanted[topic] = inst.id
+        }
         synchronized(watchers) {
             watchers.keys.filterNot { wanted.containsKey(it) }
                 .toList()
@@ -119,8 +122,11 @@ class TaskListenService : Service() {
                         for (line in lines) {
                             if (!running) return
                             val event = Ntfy.parse(line) ?: continue
-                            if (event.event == "message") onTaskDone(instanceId, event)
-                            backoffMs = 2_000L
+                            if (event.event == "message") {
+                                onTaskDone(instanceId, event)
+                                // 只有真消息才算链路健康，心跳不该把退避压回 2s
+                                backoffMs = 2_000L
+                            }
                         }
                     }
                 } finally {

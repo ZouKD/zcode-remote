@@ -20,6 +20,20 @@ enum QuotaClient {
         return 0
     }
 
+    /// 等级最高者，同分取第一个（与 Android 版 maxByOrNull 一致）。
+    static func topByTier<T>(_ items: [T], _ tier: (T) -> String?) -> T? {
+        var best: T?
+        var bestRank = Int.min
+        for item in items {
+            let rank = tierRank(tier(item))
+            if rank > bestRank {
+                best = item
+                bestRank = rank
+            }
+        }
+        return best
+    }
+
     /// 刷新一个账号；失败抛出 QuotaError（message 已面向用户）。
     static func refresh(_ account: LlmAccount) async throws -> QuotaOverview {
         var errors: [String] = []
@@ -116,9 +130,11 @@ enum QuotaClient {
     struct QuotaError: Error {
         let message: String
         var isAuth = false
-        init(_ message: String, isAuth: Bool = false) {
+        var isRateLimited = false
+        init(_ message: String, isAuth: Bool = false, isRateLimited: Bool = false) {
             self.message = message
             self.isAuth = isAuth
+            self.isRateLimited = isRateLimited
         }
     }
 
@@ -135,6 +151,15 @@ enum QuotaClient {
     }
 
     private static func getJSON(_ url: String, token: String, headers: [String: String]) async throws -> [String: Any] {
+        do {
+            return try await requestJSON(url, token: token, headers: headers)
+        } catch let e as QuotaError where e.isRateLimited {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            return try await requestJSON(url, token: token, headers: headers)
+        }
+    }
+
+    private static func requestJSON(_ url: String, token: String, headers: [String: String]) async throws -> [String: Any] {
         guard let u = URL(string: url) else { throw QuotaError("URL 无效") }
         var req = URLRequest(url: u)
         req.timeoutInterval = 20
@@ -154,7 +179,7 @@ enum QuotaClient {
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 429 {
-            throw QuotaError("请求过于频繁（429），稍后再试")
+            throw QuotaError("请求过于频繁（429），稍后再试", isRateLimited: true)
         }
         if code == 401 || code == 403 {
             throw QuotaError("凭证无效（HTTP \(code)）", isAuth: true)
@@ -290,7 +315,7 @@ enum QuotaClient {
             }
             return s
         }
-        let primary = slots.max { tierRank($0.tier) < tierRank($1.tier) }
+        let primary = topByTier(slots) { $0.tier }
         return QuotaOverview(
             tier: primary?.tier,
             expire: primary?.expire,
@@ -305,13 +330,8 @@ enum QuotaClient {
         func group(_ name: String) -> String? {
             guard let arr = data[name] as? [[String: Any]] else { return nil }
             var available = 0
-            var nextExpire: String?
-            for r in arr {
-                guard (r["available"] as? Bool) == true else { continue }
+            for r in arr where (r["available"] as? Bool) == true {
                 available += 1
-                if let e = r["expireTime"] as? String, !e.isEmpty {
-                    if nextExpire == nil || e < nextExpire! { nextExpire = e }
-                }
             }
             guard available > 0 else { return nil }
             return "\(available)/\(arr.count) 张"
