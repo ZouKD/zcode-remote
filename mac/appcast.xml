@@ -5,6 +5,16 @@
         <title>ZCode Remote 更新记录</title>
         <language>zh</language>
         <item>
+            <title>版本 1.17.0</title>
+            <pubDate>Wed, 09 Dec 2026 09:52:30 +0800</pubDate>
+            <sparkle:version>17</sparkle:version>
+            <sparkle:shortVersionString>1.17.0</sparkle:shortVersionString>
+            <description><![CDATA[<p>修复断线重连后「等待你确认」「等待你回答」可能不提醒：桥接重连时下发的状态快照此前会把等待状态静默记账，之后不再上报；现在快照里的等待按增量同等对待，连上恢复后也能正常提醒。</p><p>同时收敛了几处三端行为差异：额度查询的域名回退与 429 重试更稳定，删除实例后设置页的后台监听立即刷新。</p>]]></description>
+            <enclosure url="https://github.com/ZouKD/zcode-remote/releases/download/v1.17.0/ZCodeRemote-v1.17.0-mac.dmg"
+                length="2973601" type="application/octet-stream" sparkle:edSignature="HkCdS2gZUvb0kDfx9gA4DSZzJYhr9XB/eAcRN+HrfY/4VVzYFzPED+6giq6cQwUM3rrPSBHzO8smt9bag65+DQ==" />
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+        </item>
+        <item>
             <title>版本 1.16.0</title>
             <pubDate>Mon, 07 Dec 2026 18:50:28 +0800</pubDate>
             <sparkle:version>16</sparkle:version>
