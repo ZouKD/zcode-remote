@@ -304,13 +304,23 @@ object DetectorJs {
                   var cphase = snap.control && snap.control.phase;
                   if (cphase === 'running' || cphase === 'prewarming') cst.armed = true;
                 }
+                // 任务索引快照：断连期间转入等待的任务，状态只出现在这里，与增量同等对待
+                var tasks = snap.tasks || [];
+                for (var k = 0; k < tasks.length; k++) {
+                  if (tasks[k] && tasks[k].liveStatus === 'waiting') onTask(tasks[k]);
+                }
                 var list = (snap.sessions) || [];
                 for (var i = 0; i < list.length; i++) {
                   var st = stateOf(list[i].sessionId);
                   st.phase = list[i].phase;
-                  st.pending = pendingOf(list[i]);
                   // 打开页面时任务已在跑：标题必须在此存下，否则首条通知没有会话标题
                   if (list[i].title) st.title = list[i].title;
+                  // 会话索引快照同理：重连时已在等待，不报就永远报不出来
+                  var pending = pendingOf(list[i]);
+                  if (pending && pending !== st.pending) {
+                    emit(list[i].sessionId, { outcome: pending === 'userInput' ? 'needsInput' : 'needsPermission' });
+                  }
+                  st.pending = pending;
                   // 快照里正在跑的会话要置 armed：打开页面时任务在跑，结束后仍需提醒
                   st.armed = list[i].phase === 'running' || list[i].phase === 'prewarming';
                 }
