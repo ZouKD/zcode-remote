@@ -22,7 +22,7 @@ class InstanceEditActivity : Activity() {
         binding = ActivityEditBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.btnBack.setOnClickListener { finish() }
+        binding.btnBack.setHapticClickListener { finish() }
 
         editingId = intent.getStringExtra(EXTRA_ID)
         if (editingId != null) {
@@ -47,16 +47,18 @@ class InstanceEditActivity : Activity() {
             else binding.inputName.requestFocus()
         }
 
-        binding.btnSave.setOnClickListener { save() }
-        binding.btnCancel.setOnClickListener { finish() }
-        binding.btnRebind.setOnClickListener {
-            val id = editingId ?: return@setOnClickListener
+        binding.btnSave.setHapticClickListener { save() }
+        binding.btnCancel.setHapticClickListener { finish() }
+        binding.btnRebind.setHapticClickListener {
+            val id = editingId ?: return@setHapticClickListener
             startActivityForResult(ScanActivity.rebindIntent(this, id), RC_REBIND)
         }
-        binding.btnGenTopic.setOnClickListener {
+        binding.btnGenTopic.setHapticClickListener {
             binding.inputTopic.setText(Ntfy.randomTopic())
         }
-        binding.btnCopyInstall.setOnClickListener { copyInstallCommand() }
+        binding.btnCopyInstall.setHapticClickListener { copyInstallCommand() }
+        // 开关没有别的点击动作，挂监听只为点下有触感
+        binding.switchKeepScreenOn.setHapticClickListener { }
     }
 
     @Deprecated("Deprecated in Java")

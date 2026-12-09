@@ -56,7 +56,7 @@ class WebActivity : Activity() {
 
         web = createIsolatedWebView(instance!!.id)
 
-        binding.btnRetry.setOnClickListener {
+        binding.btnRetry.setHapticClickListener {
             hideError()
             instance?.let { web.loadUrl(it.url) }
         }

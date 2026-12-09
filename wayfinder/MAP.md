@@ -33,6 +33,7 @@
 - [T16 安卓切回应用不重载网页](tickets/T16-android-no-reload-on-return.md) — MainActivity 由 singleTask 改 singleTop（singleTask 会清掉栈顶的 WebActivity 导致网页重载）；点图标新建的多余列表页实例自行退出，深链接意图转交已有实例
 - [T17 mac 系统菜单栏按功能重排](tickets/T17-mac-menu-bar.md) — 移除系统默认菜单，只留中文「实例」「页面」「编辑」「窗口」；应用菜单补回关于/隐藏/退出；⌘W/⌘M/⌃⌘F 由「窗口」菜单承载
 - [T18 安卓更新入口改手动检查 + 环形下载进度](tickets/T18-android-update-manual-ring.md) — 去掉冷启动自动检查，首页加「检查更新」按钮（三态反馈）；下载按钮内加环形进度并保留百分比
+- [T19 安卓点击触感统一](tickets/T19-android-tap-haptics.md) — 按钮、图标按钮、卡片、开关、菜单项、确认框按钮点下即给同一种触感（虚拟按键型，跟随系统开关）；共用 Haptics.kt，系统自己弹的对话框不在范围内
 
 ## Not yet specified
 

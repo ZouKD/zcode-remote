@@ -20,7 +20,7 @@ class AccountEditActivity : Activity() {
         binding = ActivityAccountEditBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.btnBack.setOnClickListener { finish() }
+        binding.btnBack.setHapticClickListener { finish() }
 
         editingId = intent.getStringExtra(EXTRA_ID)
         if (editingId != null) {
@@ -35,10 +35,10 @@ class AccountEditActivity : Activity() {
             binding.inputOrg.setText(existing.teamOrg.orEmpty())
             binding.inputProj.setText(existing.teamProj.orEmpty())
             binding.btnDelete.visibility = android.view.View.VISIBLE
-            binding.btnDelete.setOnClickListener { confirmDelete() }
+            binding.btnDelete.setHapticClickListener { confirmDelete() }
         }
 
-        binding.btnSave.setOnClickListener { save() }
+        binding.btnSave.setHapticClickListener { save() }
     }
 
     private fun confirmDelete() {
@@ -47,10 +47,11 @@ class AccountEditActivity : Activity() {
             .setTitle(R.string.quota_delete_title)
             .setMessage(R.string.quota_delete_confirm)
             .setPositiveButton(R.string.menu_delete) { _, _ ->
+                binding.root.performClickHaptic()
                 QuotaAccountStore.remove(this, id)
                 finish()
             }
-            .setNegativeButton(R.string.cancel, null)
+            .setNegativeButton(R.string.cancel) { _, _ -> binding.root.performClickHaptic() }
             .show()
     }
 

@@ -57,11 +57,11 @@ class MainActivity : Activity() {
         adapter = InstanceAdapter()
         binding.list.adapter = adapter
 
-        binding.btnAdd.setOnClickListener { startActivity(Intent(this, ScanActivity::class.java)) }
-        binding.btnAddEmpty.setOnClickListener { startActivity(Intent(this, ScanActivity::class.java)) }
-        binding.btnQuota.setOnClickListener { startActivity(QuotaActivity.intent(this)) }
-        binding.btnCheckUpdate.setOnClickListener { checkUpdates() }
-        binding.updateBtn.setOnClickListener { startUpdate() }
+        binding.btnAdd.setHapticClickListener { startActivity(Intent(this, ScanActivity::class.java)) }
+        binding.btnAddEmpty.setHapticClickListener { startActivity(Intent(this, ScanActivity::class.java)) }
+        binding.btnQuota.setHapticClickListener { startActivity(QuotaActivity.intent(this)) }
+        binding.btnCheckUpdate.setHapticClickListener { checkUpdates() }
+        binding.updateBtn.setHapticClickListener { startUpdate() }
 
         reload()
         if (savedInstanceState == null) {
@@ -270,19 +270,20 @@ class MainActivity : Activity() {
             .setTitle(R.string.delete_confirm_title)
             .setMessage(getString(R.string.delete_confirm_msg, instance.name))
             .setPositiveButton(R.string.menu_delete) { _, _ ->
+                binding.root.performClickHaptic()
                 InstanceStore.remove(this, instance.id)
                 // 删掉最后一个 topic 时要停掉监听服务，否则要等下次 onResume 才收
                 TaskListenService.ensure(this)
                 reload()
             }
-            .setNegativeButton(R.string.cancel, null)
+            .setNegativeButton(R.string.cancel) { _, _ -> binding.root.performClickHaptic() }
             .show()
     }
 
     private fun showItemMenu(anchor: View, instance: Instance) {
         val popup = PopupMenu(this, anchor)
         popup.menuInflater.inflate(R.menu.menu_instance_item, popup.menu)
-        popup.setOnMenuItemClickListener { menuItem ->
+        popup.setHapticMenuItemClickListener(anchor) { menuItem ->
             when (menuItem.itemId) {
                 R.id.action_edit -> openEditFor(instance)
                 R.id.action_copy -> copyUrl(instance)
@@ -315,8 +316,8 @@ class MainActivity : Activity() {
                 append(relativeTime(this@MainActivity, instance.lastOpenedAt))
             }
             item.dot.visibility = if (instance.unreadDone) View.VISIBLE else View.GONE
-            item.root.setOnClickListener { openInstance(instance) }
-            item.more.setOnClickListener { showItemMenu(it, instance) }
+            item.root.setHapticClickListener { openInstance(instance) }
+            item.more.setHapticClickListener { showItemMenu(it, instance) }
             return item.root
         }
     }

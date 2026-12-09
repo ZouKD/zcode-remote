@@ -62,22 +62,22 @@ class ScanActivity : Activity(), TextureView.SurfaceTextureListener {
         binding = ActivityScanBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.btnBack.setOnClickListener { finish() }
+        binding.btnBack.setHapticClickListener { finish() }
         if (accountMode) {
             binding.tvHint.setText(R.string.scan_hint_accounts)
         }
-        binding.btnPaste.setOnClickListener {
+        binding.btnPaste.setHapticClickListener {
             if (accountMode) {
                 startActivity(AccountEditActivity.createIntent(this, null))
                 finish()
-                return@setOnClickListener
+                return@setHapticClickListener
             }
             val edit = InstanceEditActivity.createIntent(this, instanceId = null, url = null, name = null)
             startActivity(edit)
             finish()
         }
-        binding.btnTorch.setOnClickListener { toggleTorch() }
-        binding.btnGrant.setOnClickListener { requestCameraPermission() }
+        binding.btnTorch.setHapticClickListener { toggleTorch() }
+        binding.btnGrant.setHapticClickListener { requestCameraPermission() }
         if (rebindId != null) {
             // 编辑页本身就是粘贴兜底，这里再留一个「手动粘贴」入口会绕开重新绑定
             binding.btnPaste.visibility = View.GONE

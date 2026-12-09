@@ -35,11 +35,11 @@ class QuotaActivity : Activity() {
 
         adapter = AccountAdapter()
         binding.list.adapter = adapter
-        binding.btnBack.setOnClickListener { finish() }
-        binding.btnAdd.setOnClickListener {
+        binding.btnBack.setHapticClickListener { finish() }
+        binding.btnAdd.setHapticClickListener {
             startActivity(ScanActivity.accountIntent(this))
         }
-        binding.btnRefreshAll.setOnClickListener { refreshAll() }
+        binding.btnRefreshAll.setHapticClickListener { refreshAll() }
 
         // 长按卡片弹出菜单（与实例列表的 ⋮ 一致），照顾不知道点 ⋮ 的场景
         binding.list.setOnItemLongClickListener { _, _, position, _ ->
@@ -109,17 +109,18 @@ class QuotaActivity : Activity() {
             .setTitle(R.string.quota_delete_title)
             .setMessage(getString(R.string.quota_delete_msg, account.name))
             .setPositiveButton(R.string.menu_delete) { _, _ ->
+                binding.root.performClickHaptic()
                 QuotaAccountStore.remove(this, account.id)
                 reload()
             }
-            .setNegativeButton(R.string.cancel, null)
+            .setNegativeButton(R.string.cancel) { _, _ -> binding.root.performClickHaptic() }
             .show()
     }
 
     private fun showItemMenu(anchor: View, account: LlmAccount) {
         val popup = PopupMenu(this, anchor)
         popup.menuInflater.inflate(R.menu.menu_account_item, popup.menu)
-        popup.setOnMenuItemClickListener { menuItem ->
+        popup.setHapticMenuItemClickListener(anchor) { menuItem ->
             when (menuItem.itemId) {
                 R.id.action_edit -> startActivity(
                     AccountEditActivity.createIntent(this, account.id)
@@ -195,7 +196,7 @@ class QuotaActivity : Activity() {
                 item.error.visibility = View.GONE
             }
 
-            item.more.setOnClickListener { showItemMenu(it, account) }
+            item.more.setHapticClickListener { showItemMenu(it, account) }
             return item.root
         }
 
