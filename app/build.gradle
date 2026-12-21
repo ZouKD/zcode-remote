@@ -9,7 +9,7 @@ def keystoreExists = rootProject.file('keystore/release.keystore').exists()
 
 android {
     namespace 'dev.zcode.remote'
-    compileSdk 34
+    compileSdk 35
 
     defaultConfig {
         applicationId "dev.zcode.remote"
@@ -49,6 +49,7 @@ android {
     }
     buildFeatures {
         viewBinding true
+        buildConfig true
     }
     // 供单测核对 app/latest.json 是否指向正在构建的版本
     testOptions {
@@ -63,6 +64,9 @@ dependencies {
     // MULTI_PROFILE：每实例独立 WebView 存储（cookie/登录态按电脑隔离）
     implementation 'androidx.webkit:webkit:1.11.0'
     implementation 'com.google.zxing:core:3.5.3'
+    // 原生后台通知观察：relay WebSocket 与异步观察状态机（均为纯 JAR，无 Android 资源）
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
     testImplementation 'junit:junit:4.13.2'
     // JVM 单测里用真实 org.json 实现（android.jar 里的是 stub）；仅测试期依赖，不进 APK
     testImplementation 'org.json:json:20240303'

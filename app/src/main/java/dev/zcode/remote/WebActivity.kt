@@ -9,11 +9,14 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.webkit.SslErrorHandler
 import android.webkit.JavascriptInterface
+import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -26,6 +29,18 @@ import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.zcode.remote.databinding.ActivityWebBinding
+import dev.zcode.remote.terminal.BrowserSessionParser
+import dev.zcode.remote.terminal.CredentialStore
+import dev.zcode.remote.terminal.HandoffResumeAction
+import dev.zcode.remote.terminal.NativeTerminalService
+import dev.zcode.remote.terminal.TerminalOwner
+import dev.zcode.remote.terminal.WebTerminalHost
+import dev.zcode.remote.terminal.WebViewTerminalScripts
+import dev.zcode.remote.terminal.decideHandoffResumeAction
+import kotlin.coroutines.resume
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 class WebActivity : Activity() {
@@ -37,6 +52,138 @@ class WebActivity : Activity() {
     private var resumed = false
     /** 网页文件选择器的回调：结果经 onActivityResult 回填，取消也要回填 null 否则页面一直等待。 */
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var pageLoading = false
+    private var pauseConfirmedForHandoff = false
+
+    private val terminalHost = object : WebTerminalHost {
+        override fun isRemotePageValid(): Boolean {
+            if (Looper.myLooper() != Looper.getMainLooper()) {
+                return false
+            }
+            if (!::web.isInitialized) {
+                return false
+            }
+            if (pageLoading || binding.error.visibility == View.VISIBLE) {
+                return false
+            }
+            val currentUrl = runCatching { web.url }.getOrNull()
+            return isCurrentRemotePageUrl(currentUrl)
+        }
+
+        override suspend fun isRemotePageReadyForHandoff(): Boolean {
+            if (!isRemotePageValid()) {
+                return false
+            }
+            return evaluateOnMain(WebViewTerminalScripts.READY_FUNCTION) == "true"
+        }
+
+        override suspend fun pauseRemoteSockets(timeoutMs: Long): Boolean {
+            pauseConfirmedForHandoff = false
+            val timeout = timeoutMs.coerceAtLeast(1L)
+            if (!isRemotePageValid()) {
+                return false
+            }
+            val result = withTimeoutOrNull(timeout) {
+                val pauseResult = evaluateOnMain(WebViewTerminalScripts.PAUSE_FUNCTION)
+                if (pauseResult != "true") {
+                    return@withTimeoutOrNull false
+                }
+                while (isRemotePageValid()) {
+                    when (evaluateOnMain(WebViewTerminalScripts.SOCKETS_CLOSED_FUNCTION)) {
+                        "true" -> return@withTimeoutOrNull true
+                        "false" -> delay(SOCKET_CLOSE_POLL_INTERVAL_MS)
+                        else -> return@withTimeoutOrNull false
+                    }
+                }
+                false
+            }
+            val confirmed = result == true
+            if (confirmed) {
+                pauseConfirmedForHandoff = true
+            }
+            return confirmed
+        }
+
+        override fun resumeRemoteSockets() {
+            runOnMain {
+                if (!::web.isInitialized) {
+                    pauseConfirmedForHandoff = false
+                    return@runOnMain
+                }
+                val pauseConfirmed = pauseConfirmedForHandoff
+                pauseConfirmedForHandoff = false
+                val currentUrl = runCatching { web.url }.getOrNull()
+                val action = decideHandoffResumeAction(
+                    pauseConfirmed = pauseConfirmed,
+                    hasValidRemoteUrl = isCurrentRemotePageUrl(currentUrl),
+                )
+                val reloaded = action == HandoffResumeAction.RELOAD_PAGE &&
+                    runCatching {
+                        hideError()
+                        web.reload()
+                        true
+                    }.getOrDefault(false)
+                if (!reloaded) {
+                    runCatching {
+                        web.evaluateJavascript(WebViewTerminalScripts.RESUME_FUNCTION, null)
+                    }
+                }
+            }
+        }
+
+        override fun reloadRemotePage(url: String?): Boolean {
+            val target = url?.trim()?.takeIf { it.isNotEmpty() }
+            val action = Runnable {
+                if (!::web.isInitialized) {
+                    return@Runnable
+                }
+                pauseConfirmedForHandoff = false
+                hideError()
+                runCatching {
+                    val current = web.url
+                    if (target == null || target == current) {
+                        web.reload()
+                    } else {
+                        web.loadUrl(target)
+                    }
+                }
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                action.run()
+            } else {
+                Handler(Looper.getMainLooper()).post(action)
+            }
+            return true
+        }
+    }
+
+    private suspend fun evaluateOnMain(script: String): String? =
+        suspendCancellableCoroutine { continuation ->
+            val action = Runnable {
+                if (!continuation.isActive) {
+                    return@Runnable
+                }
+                if (!::web.isInitialized) {
+                    continuation.resume(null)
+                    return@Runnable
+                }
+                val evaluated = runCatching {
+                    web.evaluateJavascript(script) { value ->
+                        if (continuation.isActive) {
+                            continuation.resume(value)
+                        }
+                    }
+                }
+                if (evaluated.isFailure && continuation.isActive) {
+                    continuation.resume(null)
+                }
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                action.run()
+            } else {
+                Handler(Looper.getMainLooper()).post(action)
+            }
+        }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,7 +215,10 @@ class WebActivity : Activity() {
 
         configureWebView()
         applyInstanceState()
+        WebTerminalHostRegistry.register(terminalHost, instance!!.id, instance!!.name)
+        installDocumentStartScript(instance!!)
         web.loadUrl(instance!!.url)
+        NativeTerminalService.prepare(applicationContext, instance!!.id, instance!!.name)
     }
 
     override fun onResume() {
@@ -88,9 +238,14 @@ class WebActivity : Activity() {
         instance = fresh
         applyInstanceState()
         LastPage.markPage(this, fresh.id)
+        WebTerminalHostRegistry.updateInstance(fresh.id, fresh.name)
         if (old != null && old.url != fresh.url && binding.error.visibility != View.VISIBLE) {
+            pauseConfirmedForHandoff = false
+            installDocumentStartScript(fresh)
             web.loadUrl(fresh.url)
         }
+        TerminalHandoff.processCoordinator(this).onAppForeground()
+        NativeTerminalService.prepare(applicationContext, fresh.id, fresh.name)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -103,8 +258,16 @@ class WebActivity : Activity() {
         applyInstanceState()
         LastPage.markPage(this, fresh.id)
         if (switched) {
+            TerminalHandoff.processCoordinator(this).onWebPageClosed()
+            pauseConfirmedForHandoff = false
+            CredentialStore(applicationContext).clear()
+            WebTerminalHostRegistry.updateInstance(fresh.id, fresh.name)
+            installDocumentStartScript(fresh)
             hideError()
             web.loadUrl(fresh.url)
+            NativeTerminalService.prepare(applicationContext, fresh.id, fresh.name)
+        } else {
+            WebTerminalHostRegistry.updateInstance(fresh.id, fresh.name)
         }
     }
 
@@ -180,14 +343,21 @@ class WebActivity : Activity() {
 
         web.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                pageLoading = true
                 // 页面脚本执行前注入检测器（包一层 WebSocket 统计流量）
                 view.evaluateJavascript(DetectorJs.source, null)
             }
 
             override fun onPageFinished(view: WebView, url: String) {
+                pageLoading = false
                 binding.pull.finishRefresh()
                 // 兜底：脚本内幂等，重复注入无害
                 view.evaluateJavascript(DetectorJs.source, null)
+                if (binding.error.visibility != View.VISIBLE &&
+                    isCurrentRemotePageUrl(view.url ?: url)
+                ) {
+                    TerminalHandoff.processCoordinator(this@WebActivity).onWebPageAvailable()
+                }
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -209,6 +379,7 @@ class WebActivity : Activity() {
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                 // 安全策略：一律不放行证书错误
                 handler.cancel()
+                pageLoading = false
                 binding.pull.finishRefresh()
                 showError(getString(R.string.error_ssl))
             }
@@ -217,6 +388,7 @@ class WebActivity : Activity() {
                 view: WebView, request: WebResourceRequest, error: WebResourceError
             ) {
                 if (request.isForMainFrame) {
+                    pageLoading = false
                     binding.pull.finishRefresh()
                     showError(getString(R.string.error_network))
                 }
@@ -226,6 +398,7 @@ class WebActivity : Activity() {
                 view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse
             ) {
                 if (request.isForMainFrame) {
+                    pageLoading = false
                     binding.pull.finishRefresh()
                     showError(getString(R.string.error_http, errorResponse.statusCode))
                 }
@@ -261,12 +434,69 @@ class WebActivity : Activity() {
         }
     }
 
-    /** 供注入脚本回调：任务结束提醒 + 下拉刷新防误触探测。 */
+    private fun installDocumentStartScript(inst: Instance) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            return
+        }
+        val origin = originOf(inst.url) ?: return
+        val uri = runCatching { Uri.parse(inst.url) }.getOrNull()
+        val sid = uri?.getQueryParameter("sid")
+        val mid = uri?.getQueryParameter("mid")
+        runCatching {
+            WebViewCompat.addDocumentStartJavaScript(
+                web,
+                WebViewTerminalScripts.documentStart(sid, mid),
+                setOf(origin),
+            )
+        }.onFailure { error ->
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "document-start script install failed: ${error.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun originOf(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (scheme != "http" && scheme != "https") return null
+        val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
+        val defaultPort = if (scheme == "https") 443 else 80
+        val port = uri.port
+        val hostPart = if (host.contains(':')) "[$host]" else host
+        return if (port == -1 || port == defaultPort) {
+            "$scheme://$hostPart"
+        } else {
+            "$scheme://$hostPart:$port"
+        }
+    }
+
+    private fun isCurrentRemotePageUrl(url: String?): Boolean {
+        val inst = instance ?: return false
+        val target = originOf(url) ?: return false
+        val expected = originOf(inst.url) ?: return false
+        return target == expected
+    }
+
+    private fun runOnMain(action: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action()
+        } else {
+            Handler(Looper.getMainLooper()).post(action)
+        }
+    }
+
+    /** 供注入脚本回调：任务结束提醒、登录态同步 + 下拉刷新防误触探测。 */
     private inner class TaskBridge {
         @JavascriptInterface
         fun onTaskFinished(payload: String) {
             val target = instance ?: return
             if (resumed) return // 双保险：页面认为不可见但本页其实在前台
+            if (pauseConfirmedForHandoff) return
+            if (TerminalHandoff.processCoordinator(this@WebActivity).owner() == TerminalOwner.NATIVE) {
+                return
+            }
             // payload: {outcome:"completed"|"failed"|"interrupted"|"needsPermission"|"needsInput", title?:"会话标题"}
             // 为协议判定结果；旧版流量通道为 {"watchedMs":N} / {"interrupted":true}
             val obj = runCatching { JSONObject(payload) }.getOrNull()
@@ -279,6 +509,46 @@ class WebActivity : Activity() {
                     this@WebActivity, target.id, target.name,
                     interrupted = interrupted, outcome = outcome, sessionTitle = sessionTitle
                 )
+            }
+        }
+
+        @JavascriptInterface
+        fun syncTerminalSession(
+            sessionJson: String?,
+            endpointOrigin: String?,
+            deviceSid: String?,
+            deviceMid: String?,
+        ) {
+            runOnUiThread {
+                val target = instance ?: return@runOnUiThread
+                if (!::web.isInitialized) return@runOnUiThread
+                val currentOrigin = originOf(web.url) ?: return@runOnUiThread
+                val targetOrigin = originOf(target.url) ?: return@runOnUiThread
+                val syncedOrigin = originOf(endpointOrigin) ?: return@runOnUiThread
+                if (currentOrigin != targetOrigin || syncedOrigin != targetOrigin) {
+                    return@runOnUiThread
+                }
+                val store = CredentialStore(applicationContext)
+                val raw = sessionJson?.trim().orEmpty()
+                if (raw.isEmpty()) {
+                    store.clear()
+                    return@runOnUiThread
+                }
+                val session = runCatching { JSONObject(raw) }.getOrNull()
+                val jwt = session?.opt("zcodeJwtToken")
+                if (jwt !is String || jwt.trim().isEmpty()) {
+                    store.clear()
+                    return@runOnUiThread
+                }
+                val parsed = BrowserSessionParser.parse(
+                    rawSessionJson = raw,
+                    endpointOrigin = syncedOrigin,
+                    deviceSid = deviceSid.orEmpty(),
+                    deviceMid = deviceMid,
+                ) ?: return@runOnUiThread
+                if (!store.save(parsed) && BuildConfig.DEBUG) {
+                    Log.w(TAG, "terminal credential save failed")
+                }
             }
         }
 
@@ -317,9 +587,21 @@ class WebActivity : Activity() {
         super.onPause()
     }
 
+    override fun onStop() {
+        TerminalHandoff.processCoordinator(this).onAppBackground()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         fileChooserCallback?.onReceiveValue(null)
         fileChooserCallback = null
+        if (instance != null) {
+            TerminalHandoff.processCoordinator(this).onWebPageClosed()
+            WebTerminalHostRegistry.unregister(terminalHost)
+        }
+        if (!isChangingConfigurations) {
+            NativeTerminalService.stop(applicationContext)
+        }
         web.apply {
             loadUrl("about:blank")
             onPause()
@@ -329,8 +611,10 @@ class WebActivity : Activity() {
     }
 
     companion object {
+        private const val TAG = "ZcodeRemoteWeb"
         private const val EXTRA_ID = "id"
         private const val REQ_FILE_CHOOSER = 1
+        private const val SOCKET_CLOSE_POLL_INTERVAL_MS = 20L
 
         fun intent(context: Context, instanceId: String): Intent =
             Intent(context, WebActivity::class.java).putExtra(EXTRA_ID, instanceId)

@@ -2,10 +2,13 @@ package dev.zcode.remote
 
 import android.app.Notification
 import android.app.NotificationChannel
+import android.Manifest
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 
 /**
  * 任务结束提醒：一条通知 = 桌面图标红点（系统按通知渲染角标）+ 通知中心条目。
@@ -31,8 +34,8 @@ object Notifier {
         outcome: String? = null,
         sessionTitle: String? = null
     ) {
+        if (!canPost(context)) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (!manager.areNotificationsEnabled()) return
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
@@ -68,6 +71,7 @@ object Notifier {
         outcome == "failed" -> R.string.notif_title_failed
         outcome == "needsPermission" -> R.string.notif_title_needs_permission
         outcome == "needsInput" -> R.string.notif_title_needs_input
+        outcome == "plan" -> R.string.notif_title_plan
         outcome == "interrupted" || interrupted -> R.string.notif_title_interrupted
         else -> R.string.notif_title
     }
@@ -107,8 +111,21 @@ object Notifier {
         outcome == "failed" -> R.string.notif_text_failed
         outcome == "needsPermission" -> R.string.notif_text_needs_permission
         outcome == "needsInput" -> R.string.notif_text_needs_input
+        outcome == "plan" -> R.string.notif_text_plan
         outcome == "interrupted" || interrupted -> R.string.notif_text_interrupted
         else -> R.string.notif_text
+    }
+
+    /** 通知权限与系统总开关都就绪时才允许发提醒 */
+    fun canPost(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        return manager.areNotificationsEnabled()
     }
 
     fun cancel(context: Context, instanceId: String) {

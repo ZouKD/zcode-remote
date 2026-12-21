@@ -34,6 +34,7 @@
 - [T17 mac 系统菜单栏按功能重排](tickets/T17-mac-menu-bar.md) — 移除系统默认菜单，只留中文「实例」「页面」「编辑」「窗口」；应用菜单补回关于/隐藏/退出；⌘W/⌘M/⌃⌘F 由「窗口」菜单承载
 - [T18 安卓更新入口改手动检查 + 环形下载进度](tickets/T18-android-update-manual-ring.md) — 去掉冷启动自动检查，首页加「检查更新」按钮（三态反馈）；下载按钮内加环形进度并保留百分比
 - [T19 安卓点击触感统一](tickets/T19-android-tap-haptics.md) — 按钮、图标按钮、卡片、开关、菜单项、确认框按钮点下即给同一种触感（虚拟按键型，跟随系统开关）；共用 Haptics.kt，系统自己弹的对话框不在范围内
+- [T20 安卓原生后台通知观察](tickets/T20-android-native-background-notifications.md) — 移植 Zcode 方案 E 精简版：页面切后台交接给原生 relay 观察五类任务状态（授权/回答/计划确认/完成/失败），回前台重载页面；点击通知只打开对应实例页
 
 ## Not yet specified
 

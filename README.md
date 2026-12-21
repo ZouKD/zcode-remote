@@ -66,9 +66,11 @@
 - 深链接接入：`zcode.z.ai/remote/*` 的链接可直接选择本应用打开；支持系统分享接收
 - WebView：JavaScript/DOM 存储、缩放、返回键映射网页历史、外部链接（mailto/tel 等）交给系统
 - 打开实例时可开启「保持屏幕常亮」（盯长时间任务时有用）
-- **任务结束提醒（双通道）**：任务跑完时，列表里对应实例点亮小红点，并发一条系统通知
-  （桌面图标角标即来自通知）；打开该实例即消化。通道一「页面检测」零配置开箱即用；
-  通道二「ntfy 推送」锁屏/进程被杀也能收到，见下文「任务结束提醒」。
+- **任务结束提醒（双通道 + 安卓原生后台观察）**：任务跑完或等待处理时，列表里对应实例点亮
+  小红点，并发一条系统通知（桌面图标角标即来自通知）；打开该实例即消化。通道一「页面检测」
+  零配置开箱即用；通道二「ntfy 推送」锁屏/进程被杀也能收到；安卓版另有「原生后台观察」，
+  页面切后台后由 App 原生接管中继连接，按任务完成/失败/等待授权/等待回答/计划确认五类状态
+  提醒，见下文「任务结束提醒」。
   失败/中断不静默：任务失败的推送带 ❌ 标记；执行中连接断开单独发「任务中断」提醒
 - **账号额度**：多个 GLM Coding Plan 账号的 5 小时/每周额度、套餐等级、到期时间、重置卡
   余量一屏总览（参考 zcode-switch 的额度能力做了移动端版）；手机直连官方接口查询，
@@ -126,8 +128,30 @@ python3 scripts/quota-qr.py        # 生成并打开二维码页面（依赖：p
 会单独发一条「任务中断」提醒——正常收尾不会有断连，执行中掉线即异常（电脑关机、
 网络切换、中继重启等）；任务最终是成是败，打开页面确认。
 
-边界：检测依赖 App 进程存活、页面 WebView 存活。Android 上切到后台一般仍有效（进程被系统
-杀死后失效）；iOS 上退到后台 WebView 会暂停脚本，回前台后恢复检测。
+边界：检测依赖 App 进程存活、页面 WebView 存活。iOS 上退到后台 WebView 会暂停脚本，
+回前台后恢复检测。
+
+### 通道三：安卓原生后台观察（默认，五类状态）
+
+官方 Web 远控页在页面隐藏时会主动挂起 transport（停止心跳并撤销查看），后台期间页面收不到
+事件。安卓版因此在页面切后台时做一次所有权交接：document-start 注入脚本先把 WebView 里
+`oauth:browser_session` 的登录态同步到原生加密存储，确认页面已配对、已上报活跃工作区且登录态
+可用后，暂停并关闭页面 WebSocket，再由 `NativeTerminalService`（`specialUse` 前台服务）用
+Kotlin 连接官方 relay，订阅当前活跃工作区的 `sessions-index`。
+
+- 只提示五类状态：等待授权（permission）、等待回答（普通 userInput）、计划确认
+  （ExitPlanMode）、任务完成（`completedSuccess`）、任务失败（`error`）；
+- 不提示 `autoResolution`、`workspaceHookReview`、ZBot 派发（`activeInputClientId` 前缀
+  `zworker-dispatch-`）、`completedInterrupted`、子任务、初始/恢复快照；已通知的交互按
+  interactionId 去重，同一实例的通知互相覆盖、不堆叠；
+- 通知标题/正文采用本地五类文案，正文带「实例名」· 会话标题；点击通知打开对应实例的远程页面
+  （不做工作区/会话精准定位）；
+- 回前台时原生先断开观察，官方页面重载当前远控链接以重建 bridge（页面内存/滚动位置重置，
+  草稿按现有 localStorage 恢复）；未满足交接条件时保持页面所有权、不建立原生连接；
+- 需要通知权限；Android 12+ 允许在前台打开远控页时预启动前台服务壳，切后台时直接激活观察；
+  不承诺绕过厂商省电/自启动策略，App 被强杀后后台无提醒。
+
+同一时间只允许一个 terminal owner（页面或原生二选一），不产生双连接互踢。
 
 ### 通道二：ntfy 推送（可选，锁屏/进程被杀也能收到）
 
@@ -173,14 +197,14 @@ macOS 版已支持通道二（App 进程常驻即订阅，关窗口/锁屏也能
 ## 从源码构建
 
 ```bash
-# 依赖：JDK 17、Android SDK（platform 34 + build-tools 34）
+# 依赖：JDK 17、Android SDK（platform 35 + build-tools 35）
 # local.properties 里已写 sdk.dir（按需修改）
 ./gradlew assembleRelease
 # 产物：app/build/outputs/apk/release/app-release.apk
 ```
 
-零第三方依赖：UI 全部基于 `android.*` 平台控件实现（不引入 AndroidX/Material，
-构建仅需 Kotlin 标准库与 zxing core 纯 Java 解码库），APK 约 880KB。
+UI 全部基于 `android.*` 平台控件实现（不引入 AndroidX/Material 页面组件）；第三方依赖只有
+zxing core、androidx.webkit（空资源 AAR）、okhttp 与 kotlinx-coroutines 纯 JAR 包。
 
 签名密钥**不入库**：本机若存在 `keystore/release.keystore` 则用其正式签名；
 新克隆的环境自动回退 debug 签名（同样可直接安装）。要发自己的正式版：

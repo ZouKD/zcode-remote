@@ -51,6 +51,10 @@
     <string name="listen_channel_desc">保持与 ntfy 的连接以接收任务结束推送</string>
     <string name="listen_notif_title">ZCode Remote 正在监听任务提醒</string>
     <string name="listen_notif_text">点此可随时关闭通知（不影响监听）</string>
+    <string name="native_observer_channel">后台通知监听</string>
+    <string name="native_observer_channel_desc">在后台监听任务完成、失败与待确认提醒</string>
+    <string name="native_observer_title">ZCode Remote 后台通知监听中</string>
+    <string name="native_observer_text">正在监听任务完成、失败与待确认提醒</string>
 
     <string name="delete_confirm_title">删除实例</string>
     <string name="delete_confirm_msg">确定删除「%1$s」吗？仅删除手机上的入口，不影响电脑端。</string>
@@ -84,6 +88,8 @@
     <string name="notif_text_needs_permission">「%1$s」的任务需要授权才能继续，点击处理</string>
     <string name="notif_title_needs_input">等待回答</string>
     <string name="notif_text_needs_input">「%1$s」的任务在等你选择或补充信息，点击处理</string>
+    <string name="notif_title_plan">计划等待确认</string>
+    <string name="notif_text_plan">「%1$s」的任务有一份计划等待你确认，点击处理</string>
     <!-- 协议带会话标题时的正文：实例名 + 标题，替代上面的通用文案 -->
     <string name="notif_text_session">「%1$s」· %2$s</string>
     <!-- 账号额度 -->
