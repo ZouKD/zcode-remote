@@ -372,6 +372,7 @@ class NativeTerminalService : Service() {
                 return
             }
             val relayClient: RelayTerminalClient
+            val targetInstanceId: String
             synchronized(lock) {
                 if (!observationActive || observationGeneration != expectedGeneration ||
                     sessionRunId != runId
@@ -379,8 +380,9 @@ class NativeTerminalService : Service() {
                     return
                 }
                 relayClient = relay ?: return
+                targetInstanceId = instanceId
             }
-            val prepared = ProcessNotificationBaseline.prepare(credentials)
+            val prepared = ProcessNotificationBaseline.prepare(targetInstanceId, credentials)
             val session = RemoteControlSessionClient(
                 relay = relayClient,
                 terminalClientSessionId = UUID.randomUUID().toString(),
@@ -665,8 +667,7 @@ class NativeTerminalService : Service() {
             relayToStop?.let { runCatching { it.removeListener(listener) } }
         }
         relayToStop?.let { runCatching { it.stop() } }
-        // 观察结束（回前台、页面关闭、服务超时/失败）后下次交接必须从冷基线开始
-        ProcessNotificationBaseline.reset()
+        ProcessNotificationBaseline.clearObservationBaseline()
     }
 
     private fun ensureForegroundNotification(): Boolean {
@@ -1025,7 +1026,7 @@ class NativeTerminalService : Service() {
     }
 }
 
-// 进程级基线跨同一进程内的 service stop/start 与 observer 重建保留，按凭据摘要隔离账号
+// 基线用于桥接重连，待确认去重记录跨同一实例的前后台交接保留
 internal object ProcessNotificationBaseline {
     data class Prepared(
         val classifier: NotificationClassifier,
@@ -1038,8 +1039,8 @@ internal object ProcessNotificationBaseline {
     private var accountSignature: String? = null
     private var hasBaseline = false
 
-    fun prepare(credentials: TerminalCredentials): Prepared {
-        val signature = signatureOf(credentials)
+    fun prepare(instanceId: String, credentials: TerminalCredentials): Prepared {
+        val signature = signatureOf(instanceId, credentials)
         synchronized(lock) {
             val instance = classifier ?: NotificationClassifier().also { classifier = it }
             if (accountSignature != signature) {
@@ -1059,6 +1060,13 @@ internal object ProcessNotificationBaseline {
         }
     }
 
+    fun clearObservationBaseline() {
+        synchronized(lock) {
+            classifier?.clearObservationBaseline()
+            hasBaseline = false
+        }
+    }
+
     fun reset() {
         synchronized(lock) {
             classifier?.resetBaseline(emptyList())
@@ -1067,9 +1075,11 @@ internal object ProcessNotificationBaseline {
         }
     }
 
-    private fun signatureOf(credentials: TerminalCredentials): String {
+    private fun signatureOf(instanceId: String, credentials: TerminalCredentials): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val material = buildString {
+            append(instanceId)
+            append('\n')
             append(credentials.endpointOrigin.trim())
             append('\n')
             append(credentials.deviceSid.trim())

@@ -66,40 +66,32 @@ class NotificationClassifierTest {
         NotificationClassifier(locale = Locale.US)
 
     @Test
-    fun coldBaselineAndColdReconnectDoNotNotify() {
-        val pendingSession = session(pendingInteraction = pending("i-1"))
-        val terminalSession = session(sessionId = "s-2", phase = "completedSuccess")
-
-        val resetClassifier = chineseClassifier()
-        resetClassifier.resetBaseline(listOf(pendingSession, terminalSession))
-        assertTrue(resetClassifier.onUpserted(pendingSession).isEmpty())
-        assertTrue(resetClassifier.onUpserted(terminalSession).isEmpty())
-
-        val snapshotClassifier = chineseClassifier()
-        assertTrue(
-            snapshotClassifier.onSnapshot(
-                listOf(pendingSession, terminalSession),
-                reconnect = false,
-            ).isEmpty(),
+    fun firstSnapshotReportsPendingInteractionsWithoutReportingCompletedHistory() {
+        val approval = session(pendingInteraction = pending("i-1"))
+        val question = session(sessionId = "s-2", pendingInteraction = pending("i-2", kind = "userInput"))
+        val plan = session(
+            sessionId = "s-3",
+            pendingInteraction = pending("i-3", kind = "userInput", toolName = "ExitPlanMode"),
         )
-        assertTrue(snapshotClassifier.onUpserted(pendingSession).isEmpty())
-
-        val coldReconnectClassifier = chineseClassifier()
-        assertTrue(
-            coldReconnectClassifier.onSnapshot(
-                listOf(pendingSession, terminalSession),
-                reconnect = true,
-            ).isEmpty(),
+        val autoResolved = session(
+            sessionId = "s-4",
+            pendingInteraction = pending("i-4", autoResolution = autoResolution()),
         )
-
-        val emptyBaselineClassifier = chineseClassifier()
-        assertTrue(emptyBaselineClassifier.onSnapshot(emptyList(), reconnect = false).isEmpty())
-        assertTrue(
-            emptyBaselineClassifier.onSnapshot(
-                listOf(pendingSession, terminalSession),
-                reconnect = true,
-            ).isEmpty(),
+        val dispatched = session(
+            sessionId = "s-5",
+            pendingInteraction = pending("i-5"),
+            activeInputClientId = "zworker-dispatch-1",
         )
+        val completed = session(sessionId = "s-6", phase = "completedSuccess")
+        val sessions = listOf(approval, question, plan, autoResolved, dispatched, completed)
+        val classifier = chineseClassifier()
+
+        assertEquals(
+            listOf(TaskNotificationKind.APPROVAL, TaskNotificationKind.QUESTION, TaskNotificationKind.PLAN),
+            classifier.onSnapshot(sessions, reconnect = false).map { it.kind },
+        )
+        assertTrue(classifier.onSnapshot(sessions, reconnect = true).isEmpty())
+        assertTrue(classifier.onUpserted(question).isEmpty())
     }
 
     @Test
@@ -894,6 +886,7 @@ class NotificationClassifierTest {
                 TaskNotificationKind.APPROVAL,
                 TaskNotificationKind.TASK_COMPLETED,
                 TaskNotificationKind.TASK_FAILED,
+                TaskNotificationKind.QUESTION,
             ),
             notifications.map { it.kind },
         )
@@ -901,6 +894,7 @@ class NotificationClassifierTest {
         assertTrue(notifications[0].body.contains("3 项待确认"))
         assertEquals("s-terminal", notifications[1].sessionId)
         assertEquals("s-pre-terminal", notifications[2].sessionId)
+        assertEquals("s-new-session", notifications[3].sessionId)
 
         assertTrue(
             classifier.onSnapshot(
@@ -923,16 +917,13 @@ class NotificationClassifierTest {
     }
 
     @Test
-    fun reconnectSnapshotIgnoresColdBaselineAndNotYetObservedTerminalStates() {
+    fun reconnectSnapshotReportsPendingWithoutReportingUnobservedTerminalStates() {
         val classifier = chineseClassifier()
-        assertTrue(
-            classifier.onSnapshot(
-                listOf(
-                    session(sessionId = "s-pending", pendingInteraction = pending("i-1")),
-                    session(sessionId = "s-terminal", phase = "completedSuccess"),
-                ),
-                reconnect = true,
-            ).isEmpty(),
+        val pendingSession = session(sessionId = "s-pending", pendingInteraction = pending("i-1"))
+        val completedSession = session(sessionId = "s-terminal", phase = "completedSuccess")
+        assertEquals(
+            TaskNotificationKind.APPROVAL,
+            classifier.onSnapshot(listOf(pendingSession, completedSession), reconnect = true).single().kind,
         )
 
         val warm = chineseClassifier()
@@ -1037,6 +1028,41 @@ class NotificationClassifierTest {
                 ),
             ).isEmpty(),
         )
+    }
+
+    @Test
+    fun restartingObservationKeepsInteractionDeduplicationWithinAnInstance() {
+        val credentials = TerminalCredentials("test-token", "https://example.com", "device-1", deviceMid = null)
+        val pendingSession = session(pendingInteraction = pending("i-1"))
+        val runningSession = session(sessionId = "s-running")
+        val completedSession = runningSession.copy(phase = "completedSuccess")
+        val newQuestion = session(sessionId = "s-new", pendingInteraction = pending("i-2", kind = "userInput"))
+        try {
+            val first = ProcessNotificationBaseline.prepare("instance-1", credentials)
+            assertEquals(
+                TaskNotificationKind.APPROVAL,
+                first.classifier.onSnapshot(listOf(pendingSession, runningSession), reconnect = false).single().kind,
+            )
+            ProcessNotificationBaseline.markBaselineEstablished(first.signature)
+            ProcessNotificationBaseline.clearObservationBaseline()
+
+            val restarted = ProcessNotificationBaseline.prepare("instance-1", credentials)
+            assertFalse(restarted.hasExistingBaseline)
+            val notifications = restarted.classifier.onSnapshot(
+                listOf(pendingSession, completedSession, newQuestion),
+                reconnect = restarted.hasExistingBaseline,
+            )
+            assertEquals(listOf(TaskNotificationKind.QUESTION), notifications.map { it.kind })
+
+            val other = ProcessNotificationBaseline.prepare("instance-2", credentials)
+            assertFalse(other.hasExistingBaseline)
+            assertEquals(
+                TaskNotificationKind.APPROVAL,
+                other.classifier.onSnapshot(listOf(pendingSession), reconnect = false).single().kind,
+            )
+        } finally {
+            ProcessNotificationBaseline.reset()
+        }
     }
 
     @Test

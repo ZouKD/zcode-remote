@@ -57,11 +57,16 @@ class NotificationClassifier(
     private val seenTerminals = LinkedHashMap<TerminalKey, Unit>()
 
     @Synchronized
-    fun resetBaseline(sessions: List<SessionStatus>) {
+    fun clearObservationBaseline() {
         baseline.clear()
         executionInitiators.clear()
-        seenInteractions.clear()
         seenTerminals.clear()
+    }
+
+    @Synchronized
+    fun resetBaseline(sessions: List<SessionStatus>) {
+        clearObservationBaseline()
+        seenInteractions.clear()
         for (session in sessions) {
             baseline[keyOf(session)] = session
         }
@@ -74,10 +79,7 @@ class NotificationClassifier(
 
     @Synchronized
     fun onSnapshot(sessions: List<SessionStatus>, reconnect: Boolean): List<TaskNotification> {
-        if (!reconnect) {
-            resetBaseline(sessions)
-            return emptyList()
-        }
+        if (!reconnect) seenTerminals.clear()
         val previousBaseline = LinkedHashMap(baseline)
         val previousInitiators = HashMap(executionInitiators)
         val nextSessions = LinkedHashMap<SessionKey, SessionStatus>()
@@ -86,13 +88,13 @@ class NotificationClassifier(
         }
         val notifications = ArrayList<TaskNotification>()
         for ((key, session) in nextSessions) {
-            val previous = previousBaseline[key] ?: continue
+            val previous = previousBaseline[key]
             val initiator = effectiveInitiator(
                 previous = previous,
                 next = session,
                 tracked = previousInitiators[key],
             )
-            collectEvents(previous, session, initiator, notifications)
+            collectEvents(previous, session, initiator, notifications, reportTerminal = reconnect)
         }
         for ((key, previous) in previousBaseline) {
             if (nextSessions.containsKey(key)) continue
@@ -171,6 +173,7 @@ class NotificationClassifier(
         next: SessionStatus,
         initiator: String?,
         notifications: MutableList<TaskNotification>,
+        reportTerminal: Boolean = true,
     ) {
         val suppressed = isZBotDispatch(initiator)
         val previousPending = previous?.pendingInteraction
@@ -189,7 +192,7 @@ class NotificationClassifier(
                 tryEmitInteraction(next, nextPending, suppressed, notifications)
             }
         }
-        if (previous != null && previous.phase != next.phase && isRunningPhase(previous.phase)) {
+        if (reportTerminal && previous != null && previous.phase != next.phase && isRunningPhase(previous.phase)) {
             val kind = when (next.phase) {
                 COMPLETED_SUCCESS_PHASE -> TaskNotificationKind.TASK_COMPLETED
                 ERROR_PHASE -> TaskNotificationKind.TASK_FAILED
